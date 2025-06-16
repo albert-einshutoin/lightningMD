@@ -1,0 +1,230 @@
+use crate::{ast::*, error::*};
+
+/// Trait for rendering AST nodes to different output formats
+pub trait Renderer {
+    fn render(&self, node: &AstNode) -> LMDResult<String>;
+}
+
+/// HTML renderer for AST nodes
+pub struct HtmlRenderer {
+    escape_html: bool,
+}
+
+impl Default for HtmlRenderer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl HtmlRenderer {
+    pub fn new() -> Self {
+        Self { escape_html: true }
+    }
+
+    pub fn with_html_escaping(mut self, escape: bool) -> Self {
+        self.escape_html = escape;
+        self
+    }
+
+    fn escape_html_text(&self, text: &str) -> String {
+        if !self.escape_html {
+            return text.to_string();
+        }
+
+        text.chars()
+            .map(|c| match c {
+                '&' => "&amp;".to_string(),
+                '<' => "&lt;".to_string(),
+                '>' => "&gt;".to_string(),
+                '"' => "&quot;".to_string(),
+                '\'' => "&#39;".to_string(),
+                _ => c.to_string(),
+            })
+            .collect()
+    }
+
+    fn escape_attr(&self, attr: &str) -> String {
+        if !self.escape_html {
+            return attr.to_string();
+        }
+
+        attr.chars()
+            .map(|c| match c {
+                '&' => "&amp;".to_string(),
+                '<' => "&lt;".to_string(),
+                '>' => "&gt;".to_string(),
+                '"' => "&quot;".to_string(),
+                '\'' => "&#39;".to_string(),
+                _ => c.to_string(),
+            })
+            .collect()
+    }
+
+    fn render_children(&self, children: &[AstNode]) -> LMDResult<String> {
+        children
+            .iter()
+            .map(|child| self.render(child))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|parts| parts.join(""))
+    }
+}
+
+impl Renderer for HtmlRenderer {
+    fn render(&self, node: &AstNode) -> LMDResult<String> {
+        match node {
+            AstNode::Document { children } => self.render_children(children),
+
+            AstNode::Heading { level, children } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<h{level}>{content}</h{level}>"))
+            }
+
+            AstNode::Paragraph { children } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<p>{content}</p>"))
+            }
+
+            AstNode::Text { content } => Ok(self.escape_html_text(content)),
+
+            AstNode::Strong { children } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<strong>{content}</strong>"))
+            }
+
+            AstNode::Emphasis { children } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<em>{content}</em>"))
+            }
+
+            AstNode::Code { content } => {
+                let escaped = self.escape_html_text(content);
+                Ok(format!("<code>{escaped}</code>"))
+            }
+
+            AstNode::CodeBlock { language, content } => {
+                let escaped = self.escape_html_text(content);
+                if let Some(lang) = language {
+                    let lang_attr = self.escape_attr(lang);
+                    Ok(format!(
+                        "<pre><code class=\"language-{lang_attr}\">{escaped}</code></pre>"
+                    ))
+                } else {
+                    Ok(format!("<pre><code>{escaped}</code></pre>"))
+                }
+            }
+
+            AstNode::Link { url, title, children } => {
+                let content = self.render_children(children)?;
+                let url_attr = self.escape_attr(url);
+                
+                if let Some(title_text) = title {
+                    let title_attr = self.escape_attr(title_text);
+                    Ok(format!(
+                        "<a href=\"{url_attr}\" title=\"{title_attr}\">{content}</a>"
+                    ))
+                } else {
+                    Ok(format!("<a href=\"{url_attr}\">{content}</a>"))
+                }
+            }
+
+            AstNode::Image { url, alt, title } => {
+                let url_attr = self.escape_attr(url);
+                let alt_attr = self.escape_attr(alt);
+                
+                if let Some(title_text) = title {
+                    let title_attr = self.escape_attr(title_text);
+                    Ok(format!(
+                        "<img src=\"{url_attr}\" alt=\"{alt_attr}\" title=\"{title_attr}\" />"
+                    ))
+                } else {
+                    Ok(format!("<img src=\"{url_attr}\" alt=\"{alt_attr}\" />"))
+                }
+            }
+
+            AstNode::List { ordered, start, children, .. } => {
+                let content = self.render_children(children)?;
+                if *ordered {
+                    if let Some(start_num) = start {
+                        Ok(format!("<ol start=\"{start_num}\">{content}</ol>"))
+                    } else {
+                        Ok(format!("<ol>{content}</ol>"))
+                    }
+                } else {
+                    Ok(format!("<ul>{content}</ul>"))
+                }
+            }
+
+            AstNode::ListItem { children } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<li>{content}</li>"))
+            }
+
+            AstNode::BlockQuote { children } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<blockquote>{content}</blockquote>"))
+            }
+
+            AstNode::ThematicBreak => Ok("<hr />".to_string()),
+
+            AstNode::LineBreak => Ok("<br />".to_string()),
+
+            AstNode::SoftBreak => Ok("\n".to_string()),
+
+            AstNode::Table { children, .. } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<table>{content}</table>"))
+            }
+
+            AstNode::TableHead { children } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<thead>{content}</thead>"))
+            }
+
+            AstNode::TableRow { children } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<tr>{content}</tr>"))
+            }
+
+            AstNode::TableCell { children } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<td>{content}</td>"))
+            }
+
+            AstNode::HtmlBlock { content } => Ok(content.clone()),
+
+            AstNode::HtmlInline { content } => Ok(content.clone()),
+        }
+    }
+}
+
+/// JSON renderer for AST nodes
+pub struct JsonRenderer {
+    pretty: bool,
+}
+
+impl Default for JsonRenderer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl JsonRenderer {
+    pub fn new() -> Self {
+        Self { pretty: false }
+    }
+
+    pub fn with_pretty_printing(mut self, pretty: bool) -> Self {
+        self.pretty = pretty;
+        self
+    }
+}
+
+impl Renderer for JsonRenderer {
+    fn render(&self, node: &AstNode) -> LMDResult<String> {
+        if self.pretty {
+            serde_json::to_string_pretty(node).map_err(LMDError::from)
+        } else {
+            serde_json::to_string(node).map_err(LMDError::from)
+        }
+    }
+}

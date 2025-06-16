@@ -1,0 +1,59 @@
+use thiserror::Error;
+
+/// Result type used throughout LightningMD
+pub type LMDResult<T> = Result<T, LMDError>;
+
+/// Error types for LightningMD operations
+#[derive(Error, Debug)]
+pub enum LMDError {
+    #[error("Parse error at line {line}, column {column}: {message}")]
+    ParseError {
+        line: usize,
+        column: usize,
+        message: String,
+    },
+
+    #[error("Render error: {message}")]
+    RenderError { message: String },
+
+    #[error("Plugin error in '{plugin}': {message}")]
+    PluginError { plugin: String, message: String },
+
+    #[error("IO error: {0}")]
+    IoError(#[from] std::io::Error),
+
+    #[error("JSON serialization error: {0}")]
+    JsonError(#[from] serde_json::Error),
+
+    #[error("Configuration error: {message}")]
+    ConfigError { message: String },
+}
+
+impl LMDError {
+    pub fn parse_error(line: usize, column: usize, message: impl Into<String>) -> Self {
+        Self::ParseError {
+            line,
+            column,
+            message: message.into(),
+        }
+    }
+
+    pub fn render_error(message: impl Into<String>) -> Self {
+        Self::RenderError {
+            message: message.into(),
+        }
+    }
+
+    pub fn plugin_error(plugin: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::PluginError {
+            plugin: plugin.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn config_error(message: impl Into<String>) -> Self {
+        Self::ConfigError {
+            message: message.into(),
+        }
+    }
+}

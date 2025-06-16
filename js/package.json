@@ -1,0 +1,35 @@
+{
+  "name": "@lightning-md/core",
+  "version": "0.1.0",
+  "description": "JavaScript/TypeScript bindings for LightningMD - Ultra-fast Markdown to HTML converter",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lightning_md.js",
+    "lightning_md_bg.wasm"
+  ],
+  "scripts": {
+    "build": "wasm-pack build --target web --out-dir js --no-typescript",
+    "build:node": "wasm-pack build --target nodejs --out-dir js/node",
+    "test": "node test.js"
+  },
+  "keywords": [
+    "markdown",
+    "html",
+    "parser",
+    "wasm",
+    "fast",
+    "converter"
+  ],
+  "author": "LightningMD Team",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lightning-md/lightning-md"
+  },
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}

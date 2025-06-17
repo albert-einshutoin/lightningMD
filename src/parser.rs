@@ -25,6 +25,11 @@ impl Parser {
         Self { options }
     }
 
+    /// Get the current parser options
+    pub fn options(&self) -> Options {
+        self.options
+    }
+
     /// Create a new parser with custom options
     pub fn with_options(options: Options) -> Self {
         Self { options }

@@ -1,0 +1,90 @@
+[
+  {
+    "file": "tests/fixtures/small.md",
+    "size": 285,
+    "html": {
+      "file": "tests/fixtures/small.md",
+      "size_bytes": 285,
+      "format": "html",
+      "parse_time": 2.93988438125545e-06,
+      "render_time": 1.469942190627725e-06,
+      "total_time": 4.4098265718831755e-06,
+      "throughput_mbps": 61.63443748757511
+    },
+    "json": {
+      "file": "tests/fixtures/small.md",
+      "size_bytes": 285,
+      "format": "json",
+      "parse_time": 2.4549275859382004e-06,
+      "render_time": 1.4729565515629203e-06,
+      "total_time": 3.927884137501121e-06,
+      "throughput_mbps": 69.19684253942779
+    }
+  },
+  {
+    "file": "tests/fixtures/sample.md",
+    "size": 2972,
+    "html": {
+      "file": "tests/fixtures/sample.md",
+      "size_bytes": 2972,
+      "format": "html",
+      "parse_time": 2.6333616887989554e-05,
+      "render_time": 1.3166808443994777e-05,
+      "total_time": 3.9500425331984325e-05,
+      "throughput_mbps": 71.75416579791525
+    },
+    "json": {
+      "file": "tests/fixtures/sample.md",
+      "size_bytes": 2972,
+      "format": "json",
+      "parse_time": 2.664417087514183e-05,
+      "render_time": 1.5986502525085095e-05,
+      "total_time": 4.263067340022692e-05,
+      "throughput_mbps": 66.48546321917327
+    }
+  },
+  {
+    "file": "tests/fixtures/medium.md",
+    "size": 9391,
+    "html": {
+      "file": "tests/fixtures/medium.md",
+      "size_bytes": 9391,
+      "format": "html",
+      "parse_time": 8.351877554108e-05,
+      "render_time": 4.175938777054e-05,
+      "total_time": 0.00012527816331162002,
+      "throughput_mbps": 71.48856008603691
+    },
+    "json": {
+      "file": "tests/fixtures/medium.md",
+      "size_bytes": 9391,
+      "format": "json",
+      "parse_time": 8.696447884652153e-05,
+      "render_time": 5.2178687307912916e-05,
+      "total_time": 0.00013914316615443444,
+      "throughput_mbps": 64.36504036016339
+    }
+  },
+  {
+    "file": "tests/fixtures/large.md",
+    "size": 109172,
+    "html": {
+      "file": "tests/fixtures/large.md",
+      "size_bytes": 109172,
+      "format": "html",
+      "parse_time": 0.0011178400454005277,
+      "render_time": 0.0005589200227002638,
+      "total_time": 0.0016767600681007915,
+      "throughput_mbps": 62.09268365308227
+    },
+    "json": {
+      "file": "tests/fixtures/large.md",
+      "size_bytes": 109172,
+      "format": "json",
+      "parse_time": 0.000998095834782935,
+      "render_time": 0.000598857500869761,
+      "total_time": 0.0015969533356526959,
+      "throughput_mbps": 65.19572622837482
+    }
+  }
+]

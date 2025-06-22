@@ -1,5 +1,5 @@
-use crate::{error::*, renderer::HtmlRenderer};
-use pulldown_cmark::{Event, Options, Parser as CMarkParser, Tag, TagEnd, CowStr};
+use crate::{error::*, security};
+use pulldown_cmark::{Event, Options, Parser as CMarkParser, Tag, TagEnd, CowStr, CodeBlockKind};
 use std::fmt::Write;
 
 /// High-performance streaming renderer that bypasses AST construction
@@ -7,6 +7,7 @@ pub struct StreamingRenderer {
     escape_html: bool,
     buffer_capacity: usize,
 }
+
 
 impl Default for StreamingRenderer {
     fn default() -> Self {
@@ -41,20 +42,45 @@ impl StreamingRenderer {
         let parser = CMarkParser::new_ext(markdown, options);
         let mut output = String::with_capacity(self.buffer_capacity);
         let mut tag_stack = Vec::with_capacity(32); // Most documents don't nest deeply
+        let mut image_alt_buffer = String::new();
+        let mut in_image = false;
+        let mut in_table_head = false;
 
         for event in parser {
             match event {
                 Event::Start(tag) => {
+                    if matches!(tag, Tag::Image { .. }) {
+                        in_image = true;
+                        image_alt_buffer.clear();
+                    }
+                    if matches!(tag, Tag::TableHead) {
+                        in_table_head = true;
+                    }
                     tag_stack.push(tag.clone());
-                    self.write_start_tag(&mut output, &tag)?;
+                    self.write_start_tag(&mut output, &tag, in_table_head)?;
                 }
                 Event::End(tag_end) => {
                     if let Some(tag) = tag_stack.pop() {
-                        self.write_end_tag(&mut output, &tag, &tag_end)?;
+                        // Special handling for images
+                        if matches!(tag, Tag::Image { .. }) {
+                            // Add the alt attribute with collected text
+                            write!(output, " alt=\"{}\"", self.escape_attr(&image_alt_buffer))
+                                .map_err(|e| LMDError::render_context("Failed to write image alt", e))?;
+                            in_image = false;
+                        }
+                        if matches!(tag, Tag::TableHead) {
+                            in_table_head = false;
+                        }
+                        self.write_end_tag(&mut output, &tag, &tag_end, in_table_head)?;
                     }
                 }
                 Event::Text(text) => {
-                    self.write_escaped_text(&mut output, &text)?;
+                    if in_image {
+                        // Collect alt text for images
+                        image_alt_buffer.push_str(&text);
+                    } else {
+                        self.write_escaped_text(&mut output, &text)?;
+                    }
                 }
                 Event::Code(code) => {
                     output.push_str("<code>");
@@ -62,11 +88,29 @@ impl StreamingRenderer {
                     output.push_str("</code>");
                 }
                 Event::Html(html) => {
-                    // Raw HTML - don't escape
-                    output.push_str(&html);
+                    if self.escape_html {
+                        // Escape HTML for security
+                        self.write_escaped_text(&mut output, &html)?;
+                    } else {
+                        // Raw HTML - don't escape
+                        output.push_str(&html);
+                    }
                 }
                 Event::InlineHtml(html) => {
-                    output.push_str(&html);
+                    if self.escape_html {
+                        // Escape inline HTML for security
+                        self.write_escaped_text(&mut output, &html)?;
+                    } else {
+                        output.push_str(&html);
+                    }
+                }
+                Event::InlineMath(math) => {
+                    // Simple math rendering for now
+                    output.push_str(&format!("${math}$"));
+                }
+                Event::DisplayMath(math) => {
+                    // Simple display math rendering for now
+                    output.push_str(&format!("$${}$$", math));
                 }
                 Event::SoftBreak => {
                     output.push('\n');
@@ -79,7 +123,7 @@ impl StreamingRenderer {
                 }
                 Event::FootnoteReference(name) => {
                     write!(output, "<sup><a href=\"#fn-{}\" id=\"fnref-{}\">{}</a></sup>", 
-                           name, name, name).map_err(|_| LMDError::render_error("Failed to write footnote reference"))?;
+                           name, name, name).map_err(|e| LMDError::render_context("Failed to write footnote reference", e))?;
                 }
                 Event::TaskListMarker(checked) => {
                     if checked {
@@ -88,9 +132,6 @@ impl StreamingRenderer {
                         output.push_str("<input type=\"checkbox\" disabled />");
                     }
                 }
-                _ => {
-                    // Handle other events as needed
-                }
             }
         }
 
@@ -98,28 +139,43 @@ impl StreamingRenderer {
     }
 
     /// Write opening tag for an element
-    fn write_start_tag(&self, output: &mut String, tag: &Tag) -> LMDResult<()> {
+    fn write_start_tag(&self, output: &mut String, tag: &Tag, in_table_head: bool) -> LMDResult<()> {
         match tag {
             Tag::Paragraph => output.push_str("<p>"),
-            Tag::Heading { level, id, classes, .. } => {
-                write!(output, "<h{}", level).map_err(|_| LMDError::render_error("Failed to write heading"))?;
+            Tag::Heading { level, id, classes, attrs: _ } => {
+                let level_num = match level {
+                    pulldown_cmark::HeadingLevel::H1 => 1,
+                    pulldown_cmark::HeadingLevel::H2 => 2,
+                    pulldown_cmark::HeadingLevel::H3 => 3,
+                    pulldown_cmark::HeadingLevel::H4 => 4,
+                    pulldown_cmark::HeadingLevel::H5 => 5,
+                    pulldown_cmark::HeadingLevel::H6 => 6,
+                };
+                write!(output, "<h{}", level_num).map_err(|e| LMDError::render_context("Failed to write heading", e))?;
                 if let Some(id) = id {
-                    write!(output, " id=\"{}\"", self.escape_attr(id)).map_err(|_| LMDError::render_error("Failed to write heading id"))?;
+                    write!(output, " id=\"{}\"", self.escape_attr(id)).map_err(|e| LMDError::render_context("Failed to write heading id", e))?;
                 }
                 if !classes.is_empty() {
-                    write!(output, " class=\"{}\"", classes.join(" ")).map_err(|_| LMDError::render_error("Failed to write heading classes"))?;
+                    write!(output, " class=\"{}\"", classes.join(" ")).map_err(|e| LMDError::render_context("Failed to write heading classes", e))?;
                 }
                 output.push('>');
             }
-            Tag::BlockQuote => output.push_str("<blockquote>"),
+            Tag::BlockQuote(_) => output.push_str("<blockquote>"),
             Tag::CodeBlock(info) => {
                 output.push_str("<pre><code");
-                if !info.is_empty() {
-                    // Extract language from info string
-                    let lang = info.split_whitespace().next().unwrap_or("");
-                    if !lang.is_empty() {
-                        write!(output, " class=\"language-{}\"", self.escape_attr(lang))
-                            .map_err(|_| LMDError::render_error("Failed to write code language"))?;
+                match info {
+                    CodeBlockKind::Fenced(lang_str) => {
+                        if !lang_str.is_empty() {
+                            // Extract language from info string
+                            let lang = lang_str.split_whitespace().next().unwrap_or("");
+                            if !lang.is_empty() {
+                                write!(output, " class=\"language-{}\"", self.escape_attr(lang))
+                                    .map_err(|e| LMDError::render_context("Failed to write code language", e))?;
+                            }
+                        }
+                    }
+                    CodeBlockKind::Indented => {
+                        // No language for indented code blocks
                     }
                 }
                 output.push('>');
@@ -129,7 +185,7 @@ impl StreamingRenderer {
                     output.push_str("<ol>");
                 } else {
                     write!(output, "<ol start=\"{}\">", start)
-                        .map_err(|_| LMDError::render_error("Failed to write list start"))?;
+                        .map_err(|e| LMDError::render_context("Failed to write list start", e))?;
                 }
             }
             Tag::List(None) => output.push_str("<ul>"),
@@ -137,27 +193,39 @@ impl StreamingRenderer {
             Tag::Table(_) => output.push_str("<table>"),
             Tag::TableHead => output.push_str("<thead>"),
             Tag::TableRow => output.push_str("<tr>"),
-            Tag::TableCell => output.push_str("<td>"),
+            Tag::TableCell => {
+                // Check if we're in a table header
+                if in_table_head {
+                    output.push_str("<th>");
+                } else {
+                    output.push_str("<td>");
+                }
+            }
             Tag::Emphasis => output.push_str("<em>"),
             Tag::Strong => output.push_str("<strong>"),
             Tag::Strikethrough => output.push_str("<del>"),
-            Tag::Link { dest_url, title, .. } => {
-                write!(output, "<a href=\"{}\"", self.escape_attr(dest_url))
-                    .map_err(|_| LMDError::render_error("Failed to write link URL"))?;
+            Tag::Link { link_type: _, dest_url, title, id: _ } => {
+                let safe_url = security::sanitize_url_attribute(dest_url);
+                write!(output, "<a href=\"{}\"", self.escape_attr(&safe_url))
+                    .map_err(|e| LMDError::render_context("Failed to write link URL", e))?;
                 if !title.is_empty() {
                     write!(output, " title=\"{}\"", self.escape_attr(title))
-                        .map_err(|_| LMDError::render_error("Failed to write link title"))?;
+                        .map_err(|e| LMDError::render_context("Failed to write link title", e))?;
                 }
                 output.push('>');
             }
-            Tag::Image { dest_url, title, .. } => {
-                write!(output, "<img src=\"{}\"", self.escape_attr(dest_url))
-                    .map_err(|_| LMDError::render_error("Failed to write image URL"))?;
+            Tag::Image { link_type: _, dest_url, title, id: _ } => {
+                // Images are handled differently - we need to collect the alt text
+                // from the content between Start(Image) and End(Image) events
+                // For now, we'll open the tag and close it when we get the End event
+                let safe_url = security::sanitize_url_attribute(dest_url);
+                write!(output, "<img src=\"{}\"", self.escape_attr(&safe_url))
+                    .map_err(|e| LMDError::render_context("Failed to write image URL", e))?;
                 if !title.is_empty() {
                     write!(output, " title=\"{}\"", self.escape_attr(title))
-                        .map_err(|_| LMDError::render_error("Failed to write image title"))?;
+                        .map_err(|e| LMDError::render_context("Failed to write image title", e))?;
                 }
-                output.push_str(" />");
+                // Don't close the tag yet - we need to add alt text
             }
             _ => {
                 // For unhandled tags, we can either ignore or log
@@ -167,14 +235,22 @@ impl StreamingRenderer {
     }
 
     /// Write closing tag for an element
-    fn write_end_tag(&self, output: &mut String, tag: &Tag, _tag_end: &TagEnd) -> LMDResult<()> {
+    fn write_end_tag(&self, output: &mut String, tag: &Tag, _tag_end: &TagEnd, in_table_head: bool) -> LMDResult<()> {
         match tag {
             Tag::Paragraph => output.push_str("</p>"),
             Tag::Heading { level, .. } => {
-                write!(output, "</h{}>", level)
-                    .map_err(|_| LMDError::render_error("Failed to write heading end"))?;
+                let level_num = match level {
+                    pulldown_cmark::HeadingLevel::H1 => 1,
+                    pulldown_cmark::HeadingLevel::H2 => 2,
+                    pulldown_cmark::HeadingLevel::H3 => 3,
+                    pulldown_cmark::HeadingLevel::H4 => 4,
+                    pulldown_cmark::HeadingLevel::H5 => 5,
+                    pulldown_cmark::HeadingLevel::H6 => 6,
+                };
+                write!(output, "</h{}>", level_num)
+                    .map_err(|e| LMDError::render_context("Failed to write heading end", e))?;
             }
-            Tag::BlockQuote => output.push_str("</blockquote>"),
+            Tag::BlockQuote(_) => output.push_str("</blockquote>"),
             Tag::CodeBlock(_) => output.push_str("</code></pre>"),
             Tag::List(Some(_)) => output.push_str("</ol>"),
             Tag::List(None) => output.push_str("</ul>"),
@@ -182,13 +258,21 @@ impl StreamingRenderer {
             Tag::Table(_) => output.push_str("</table>"),
             Tag::TableHead => output.push_str("</thead>"),
             Tag::TableRow => output.push_str("</tr>"),
-            Tag::TableCell => output.push_str("</td>"),
+            Tag::TableCell => {
+                // Check if we're in a table header
+                if in_table_head {
+                    output.push_str("</th>");
+                } else {
+                    output.push_str("</td>");
+                }
+            }
             Tag::Emphasis => output.push_str("</em>"),
             Tag::Strong => output.push_str("</strong>"),
             Tag::Strikethrough => output.push_str("</del>"),
             Tag::Link { .. } => output.push_str("</a>"),
             Tag::Image { .. } => {
-                // Self-closing tag, no end tag needed
+                // Images need special handling - close the tag here
+                output.push_str(" />");
             }
             _ => {
                 // For unhandled tags
@@ -271,9 +355,12 @@ pub fn escape_html_fallback(input: &str) -> String {
         
         // Copy the safe part
         if i > last_end {
-            output.push_str(unsafe { 
-                std::str::from_utf8_unchecked(&bytes[last_end..i])
-            });
+            // Safety: Valid UTF-8 at char boundaries from original string
+            if let Ok(safe_str) = std::str::from_utf8(&bytes[last_end..i]) {
+                output.push_str(safe_str);
+            } else {
+                output.push_str(&input[last_end..i]);
+            }
         }
         
         output.push_str(escape);
@@ -282,9 +369,12 @@ pub fn escape_html_fallback(input: &str) -> String {
     
     // Copy the remaining safe part
     if last_end < bytes.len() {
-        output.push_str(unsafe {
-            std::str::from_utf8_unchecked(&bytes[last_end..])
-        });
+        // Safety: Valid UTF-8 guaranteed
+        if let Ok(safe_str) = std::str::from_utf8(&bytes[last_end..]) {
+            output.push_str(safe_str);
+        } else {
+            output.push_str(&input[last_end..]);
+        }
     }
     
     output

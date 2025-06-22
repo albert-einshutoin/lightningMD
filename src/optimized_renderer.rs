@@ -196,6 +196,33 @@ impl OptimizedHtmlRenderer {
             AstNode::HtmlInline { content } => {
                 output.push_str(content);
             }
+
+            AstNode::FootnoteReference { name } => {
+                output.push_str(&format!(
+                    "<sup><a href=\"#fn-{}\" id=\"fnref-{}\">{}</a></sup>",
+                    name, name, name
+                ));
+            }
+
+            AstNode::FootnoteDefinition { name, children } => {
+                output.push_str(&format!("<div id=\"fn-{}\" class=\"footnote\">", name));
+                self.render_children(output, children)?;
+                output.push_str(&format!("<a href=\"#fnref-{}\" class=\"footnote-backref\">↩</a></div>", name));
+            }
+
+            AstNode::TaskListMarker { checked } => {
+                if *checked {
+                    output.push_str("<input type=\"checkbox\" checked disabled />");
+                } else {
+                    output.push_str("<input type=\"checkbox\" disabled />");
+                }
+            }
+
+            AstNode::Strikethrough { children } => {
+                output.push_str("<del>");
+                self.render_children(output, children)?;
+                output.push_str("</del>");
+            }
         }
 
         Ok(())
@@ -237,9 +264,14 @@ impl OptimizedHtmlRenderer {
 
             // Copy the safe part before this character
             if i > last_end {
-                output.push_str(unsafe {
-                    std::str::from_utf8_unchecked(&bytes[last_end..i])
-                });
+                // Safety: We know this is valid UTF-8 because we're iterating by char boundaries
+                // and the original string was valid UTF-8. The slice boundaries align with char boundaries.
+                if let Ok(safe_str) = std::str::from_utf8(&bytes[last_end..i]) {
+                    output.push_str(safe_str);
+                } else {
+                    // Fallback: use safe conversion which may be slightly slower
+                    output.push_str(&text[last_end..i]);
+                }
             }
 
             output.push_str(escape);
@@ -248,9 +280,13 @@ impl OptimizedHtmlRenderer {
 
         // Copy any remaining safe part
         if last_end < bytes.len() {
-            output.push_str(unsafe {
-                std::str::from_utf8_unchecked(&bytes[last_end..])
-            });
+            // Safety: Same as above - we know this is valid UTF-8
+            if let Ok(safe_str) = std::str::from_utf8(&bytes[last_end..]) {
+                output.push_str(safe_str);
+            } else {
+                // Fallback: use safe conversion
+                output.push_str(&text[last_end..]);
+            }
         }
 
         Ok(())
@@ -278,9 +314,12 @@ impl OptimizedHtmlRenderer {
             };
 
             if i > last_end {
-                output.push_str(unsafe {
-                    std::str::from_utf8_unchecked(&bytes[last_end..i])
-                });
+                // Safety: Same as write_escaped_text - valid UTF-8 at char boundaries
+                if let Ok(safe_str) = std::str::from_utf8(&bytes[last_end..i]) {
+                    output.push_str(safe_str);
+                } else {
+                    output.push_str(&attr[last_end..i]);
+                }
             }
 
             output.push_str(escape);
@@ -288,9 +327,12 @@ impl OptimizedHtmlRenderer {
         }
 
         if last_end < bytes.len() {
-            output.push_str(unsafe {
-                std::str::from_utf8_unchecked(&bytes[last_end..])
-            });
+            // Safety: Same as above - valid UTF-8 guaranteed
+            if let Ok(safe_str) = std::str::from_utf8(&bytes[last_end..]) {
+                output.push_str(safe_str);
+            } else {
+                output.push_str(&attr[last_end..]);
+            }
         }
 
         output

@@ -1,4 +1,4 @@
-use crate::{ast::*, error::*};
+use crate::{ast::*, error::*, security};
 
 /// Trait for rendering AST nodes to different output formats
 pub trait Renderer {
@@ -115,7 +115,8 @@ impl Renderer for HtmlRenderer {
 
             AstNode::Link { url, title, children } => {
                 let content = self.render_children(children)?;
-                let url_attr = self.escape_attr(url);
+                let safe_url = security::sanitize_url_attribute(url);
+                let url_attr = self.escape_attr(&safe_url);
                 
                 if let Some(title_text) = title {
                     let title_attr = self.escape_attr(title_text);
@@ -128,7 +129,8 @@ impl Renderer for HtmlRenderer {
             }
 
             AstNode::Image { url, alt, title } => {
-                let url_attr = self.escape_attr(url);
+                let safe_url = security::sanitize_url_attribute(url);
+                let url_attr = self.escape_attr(&safe_url);
                 let alt_attr = self.escape_attr(alt);
                 
                 if let Some(title_text) = title {
@@ -190,9 +192,51 @@ impl Renderer for HtmlRenderer {
                 Ok(format!("<td>{content}</td>"))
             }
 
-            AstNode::HtmlBlock { content } => Ok(content.clone()),
+            AstNode::HtmlBlock { content } => {
+                if self.escape_html {
+                    Ok(self.escape_html_text(content))
+                } else {
+                    Ok(content.clone())
+                }
+            }
 
-            AstNode::HtmlInline { content } => Ok(content.clone()),
+            AstNode::HtmlInline { content } => {
+                if self.escape_html {
+                    Ok(self.escape_html_text(content))
+                } else {
+                    Ok(content.clone())
+                }
+            }
+
+            AstNode::FootnoteReference { name } => {
+                let name_attr = self.escape_attr(name);
+                Ok(format!(
+                    "<sup><a href=\"#fn-{}\" id=\"fnref-{}\">{}</a></sup>",
+                    name_attr, name_attr, name_attr
+                ))
+            }
+
+            AstNode::FootnoteDefinition { name, children } => {
+                let name_attr = self.escape_attr(name);
+                let content = self.render_children(children)?;
+                Ok(format!(
+                    "<div id=\"fn-{}\" class=\"footnote\">{}<a href=\"#fnref-{}\" class=\"footnote-backref\">↩</a></div>",
+                    name_attr, content, name_attr
+                ))
+            }
+
+            AstNode::TaskListMarker { checked } => {
+                if *checked {
+                    Ok("<input type=\"checkbox\" checked disabled />".to_string())
+                } else {
+                    Ok("<input type=\"checkbox\" disabled />".to_string())
+                }
+            }
+
+            AstNode::Strikethrough { children } => {
+                let content = self.render_children(children)?;
+                Ok(format!("<del>{content}</del>"))
+            }
         }
     }
 }

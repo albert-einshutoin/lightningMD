@@ -1,10 +1,13 @@
 use lightning_md::LightningMD;
 use std::fs;
 
+mod common;
+use common::*;
+
 #[test]
 fn test_sample_markdown_golden() {
-    let sample_markdown = fs::read_to_string("tests/fixtures/sample.md")
-        .expect("Failed to read sample.md");
+    let sample_markdown = fs::read_to_string(fixture_path_str(SAMPLE_MD))
+        .expect(ERR_FILE_NOT_FOUND);
     
     let lmd = LightningMD::new();
     
@@ -38,11 +41,16 @@ fn test_sample_markdown_golden() {
     
     // Verify we have the expected number of top-level elements
     let children = parsed["children"].as_array().unwrap();
-    assert!(children.len() > 10, "Expected more than 10 top-level elements");
+    println!("Number of top-level elements: {}", children.len());
+    for (i, child) in children.iter().enumerate() {
+        println!("Child {}: {:?}", i, child["type"]);
+    }
+    assert!(children.len() > MIN_EXPECTED_ELEMENTS, "{}: expected more than {} elements, got {}", 
+            ERR_ELEMENT_COUNT, MIN_EXPECTED_ELEMENTS, children.len());
     
     // Check for specific elements
     let has_h1 = children.iter().any(|child| {
-        child["type"] == "Heading" && child["level"] == 1
+        child["type"] == JSON_TYPE_HEADING && child["level"] == EXPECTED_H1_LEVEL
     });
     assert!(has_h1, "Should have at least one H1 heading");
     

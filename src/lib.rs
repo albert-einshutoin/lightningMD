@@ -14,6 +14,7 @@ pub mod plugin;
 pub mod streaming;
 pub mod optimized_renderer;
 pub mod plugin_optimized;
+pub mod security;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;

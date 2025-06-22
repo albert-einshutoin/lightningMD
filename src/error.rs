@@ -27,6 +27,9 @@ pub enum LMDError {
 
     #[error("Configuration error: {message}")]
     ConfigError { message: String },
+
+    #[error("Format error: {0}")]
+    FormatError(#[from] std::fmt::Error),
 }
 
 impl LMDError {
@@ -54,6 +57,20 @@ impl LMDError {
     pub fn config_error(message: impl Into<String>) -> Self {
         Self::ConfigError {
             message: message.into(),
+        }
+    }
+
+    /// Helper to convert std::fmt::Error to LMDError with context
+    pub fn format_error(context: impl Into<String>) -> Self {
+        Self::RenderError {
+            message: format!("Format error: {}", context.into()),
+        }
+    }
+
+    /// Helper for rendering errors with context
+    pub fn render_context(context: impl Into<String>, source: impl std::fmt::Display) -> Self {
+        Self::RenderError {
+            message: format!("{}: {}", context.into(), source),
         }
     }
 }

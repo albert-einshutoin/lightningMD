@@ -1,8 +1,9 @@
 use clap::{Parser, Subcommand};
-use lightning_md::{LightningMD, HtmlRenderer, JsonRenderer, Renderer};
+use lightning_md::{LightningMD, HtmlRenderer, JsonRenderer, Renderer, AstNode};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use serde::Serialize;
 
 #[derive(Parser)]
 #[command(name = "lmd")]
@@ -49,6 +50,34 @@ enum Commands {
         #[arg(short, long)]
         input: Option<PathBuf>,
     },
+    /// Extract specific content from Markdown
+    Extract {
+        /// Input Markdown file (use - for stdin)
+        #[arg(short, long)]
+        input: Option<PathBuf>,
+        
+        /// What to extract (headings, links, code-blocks, images)
+        #[arg(short = 't', long, default_value = "headings")]
+        extract_type: String,
+        
+        /// Optional filter (e.g., heading level, code language)
+        #[arg(short, long)]
+        filter: Option<String>,
+        
+        /// Output format (text, json)
+        #[arg(long, default_value = "text")]
+        format: String,
+    },
+    /// Show document statistics
+    Stats {
+        /// Input Markdown file (use - for stdin)
+        #[arg(short, long)]
+        input: Option<PathBuf>,
+        
+        /// Output format (json, text)
+        #[arg(short, long, default_value = "text")]
+        format: String,
+    },
     /// Benchmark conversion performance
     Bench {
         /// Input Markdown file
@@ -65,6 +94,213 @@ enum Commands {
     },
 }
 
+#[derive(Serialize, Debug)]
+struct DocumentStats {
+    char_count: usize,
+    word_count: usize,
+    line_count: usize,
+    paragraph_count: usize,
+    heading_count: usize,
+    h1_count: usize,
+    h2_count: usize,
+    h3_count: usize,
+    h4_count: usize,
+    h5_count: usize,
+    h6_count: usize,
+    link_count: usize,
+    image_count: usize,
+    code_block_count: usize,
+    list_count: usize,
+    table_count: usize,
+    reading_time_minutes: usize,
+}
+
+fn collect_stats(ast: &AstNode, markdown: &str) -> DocumentStats {
+    let mut stats = DocumentStats {
+        char_count: markdown.chars().count(),
+        word_count: markdown.split_whitespace().count(),
+        line_count: markdown.lines().count(),
+        paragraph_count: 0,
+        heading_count: 0,
+        h1_count: 0,
+        h2_count: 0,
+        h3_count: 0,
+        h4_count: 0,
+        h5_count: 0,
+        h6_count: 0,
+        link_count: 0,
+        image_count: 0,
+        code_block_count: 0,
+        list_count: 0,
+        table_count: 0,
+        reading_time_minutes: 0,
+    };
+    
+    traverse_ast(&mut stats, ast);
+    
+    // Estimate reading time (average 200 words per minute)
+    stats.reading_time_minutes = (stats.word_count + 199) / 200;
+    
+    stats
+}
+
+fn extract_content(ast: &AstNode, extract_type: &str, filter: Option<&str>) -> Vec<String> {
+    let mut results = Vec::new();
+    extract_from_node(&mut results, ast, extract_type, filter);
+    results
+}
+
+fn extract_from_node(results: &mut Vec<String>, node: &AstNode, extract_type: &str, filter: Option<&str>) {
+    match (extract_type, node) {
+        ("headings", AstNode::Heading { level, children, .. }) => {
+            if let Some(filter_level) = filter {
+                if let Ok(target_level) = filter_level.parse::<u8>() {
+                    if *level != target_level {
+                        return;
+                    }
+                }
+            }
+            let text = extract_text_from_children(children);
+            results.push(format!("{} {}", "#".repeat(*level as usize), text));
+        }
+        ("links", AstNode::Link { url, title, children }) => {
+            let text = extract_text_from_children(children);
+            if let Some(title) = title {
+                results.push(format!("[{}]({} \"{}\")", text, url, title));
+            } else {
+                results.push(format!("[{}]({})", text, url));
+            }
+        }
+        ("images", AstNode::Image { url, alt, title }) => {
+            if let Some(title) = title {
+                results.push(format!("![{}]({} \"{}\")", alt, url, title));
+            } else {
+                results.push(format!("![{}]({})", alt, url));
+            }
+        }
+        ("code-blocks", AstNode::CodeBlock { language, content }) => {
+            if let Some(filter_lang) = filter {
+                if let Some(lang) = language {
+                    if lang != filter_lang {
+                        return;
+                    }
+                } else if !filter_lang.is_empty() {
+                    return;
+                }
+            }
+            if let Some(lang) = language {
+                results.push(format!("```{}\n{}\n```", lang, content));
+            } else {
+                results.push(format!("```\n{}\n```", content));
+            }
+        }
+        _ => {}
+    }
+    
+    // Recursively search children
+    match node {
+        AstNode::Document { children } |
+        AstNode::Heading { children, .. } |
+        AstNode::Paragraph { children } |
+        AstNode::Strong { children } |
+        AstNode::Emphasis { children } |
+        AstNode::Link { children, .. } |
+        AstNode::List { children, .. } |
+        AstNode::ListItem { children } |
+        AstNode::BlockQuote { children } |
+        AstNode::Table { children, .. } |
+        AstNode::TableHead { children } |
+        AstNode::TableRow { children } |
+        AstNode::TableCell { children } => {
+            for child in children {
+                extract_from_node(results, child, extract_type, filter);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn extract_text_from_children(children: &[AstNode]) -> String {
+    let mut text = String::new();
+    for child in children {
+        match child {
+            AstNode::Text { content } => text.push_str(content),
+            AstNode::Code { content } => text.push_str(content),
+            AstNode::Strong { children } | AstNode::Emphasis { children } => {
+                text.push_str(&extract_text_from_children(children));
+            }
+            _ => {}
+        }
+    }
+    text
+}
+
+fn traverse_ast(stats: &mut DocumentStats, node: &AstNode) {
+    match node {
+        AstNode::Document { children } => {
+            for child in children {
+                traverse_ast(stats, child);
+            }
+        }
+        AstNode::Heading { level, children, .. } => {
+            stats.heading_count += 1;
+            match level {
+                1 => stats.h1_count += 1,
+                2 => stats.h2_count += 1,
+                3 => stats.h3_count += 1,
+                4 => stats.h4_count += 1,
+                5 => stats.h5_count += 1,
+                6 => stats.h6_count += 1,
+                _ => {}
+            }
+            for child in children {
+                traverse_ast(stats, child);
+            }
+        }
+        AstNode::Paragraph { children } => {
+            stats.paragraph_count += 1;
+            for child in children {
+                traverse_ast(stats, child);
+            }
+        }
+        AstNode::Link { children, .. } => {
+            stats.link_count += 1;
+            for child in children {
+                traverse_ast(stats, child);
+            }
+        }
+        AstNode::Image { .. } => {
+            stats.image_count += 1;
+        }
+        AstNode::CodeBlock { .. } => {
+            stats.code_block_count += 1;
+        }
+        AstNode::List { children, .. } => {
+            stats.list_count += 1;
+            for child in children {
+                traverse_ast(stats, child);
+            }
+        }
+        AstNode::Table { children, .. } => {
+            stats.table_count += 1;
+            for child in children {
+                traverse_ast(stats, child);
+            }
+        }
+        // Recursively traverse other node types with children
+        AstNode::Strong { children } | AstNode::Emphasis { children } |
+        AstNode::ListItem { children } | AstNode::BlockQuote { children } |
+        AstNode::TableHead { children } | AstNode::TableRow { children } |
+        AstNode::TableCell { children } => {
+            for child in children {
+                traverse_ast(stats, child);
+            }
+        }
+        // Leaf nodes - no traversal needed
+        _ => {}
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
 
@@ -72,10 +308,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Html { input, output, no_escape } => {
             let markdown = read_input(input.as_deref())?;
             let lmd = LightningMD::new();
-            let ast = lmd.parse(&markdown)?;
             
-            let renderer = HtmlRenderer::new().with_html_escaping(!no_escape);
-            let html = renderer.render(&ast)?;
+            // Use streaming renderer for better performance
+            let html = if no_escape {
+                // For no-escape mode, use AST-based rendering with custom renderer
+                let ast = lmd.parse(&markdown)?;
+                let renderer = HtmlRenderer::new().with_html_escaping(false);
+                renderer.render(&ast)?
+            } else {
+                // Use fast streaming renderer
+                lmd.to_html(&markdown)?
+            };
             
             write_output(output.as_deref(), &html)?;
         }
@@ -91,12 +334,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             write_output(output.as_deref(), &json)?;
         }
         
+        Commands::Extract { input, extract_type, filter, format } => {
+            let markdown = read_input(input.as_deref())?;
+            let lmd = LightningMD::new();
+            let ast = lmd.parse(&markdown)?;
+            
+            let extracted = extract_content(&ast, &extract_type, filter.as_deref());
+            
+            match format.as_str() {
+                "json" => {
+                    let json = serde_json::to_string_pretty(&extracted)?;
+                    println!("{}", json);
+                }
+                _ => {
+                    for item in extracted {
+                        println!("{}", item);
+                    }
+                }
+            }
+        }
+        
         Commands::Parse { input } => {
             let markdown = read_input(input.as_deref())?;
             let lmd = LightningMD::new();
             let ast = lmd.parse(&markdown)?;
             
             println!("{:#?}", ast);
+        }
+        
+        Commands::Stats { input, format } => {
+            let markdown = read_input(input.as_deref())?;
+            let lmd = LightningMD::new();
+            let ast = lmd.parse(&markdown)?;
+            
+            // Collect statistics
+            let stats = collect_stats(&ast, &markdown);
+            
+            match format.as_str() {
+                "json" => {
+                    let json = serde_json::to_string_pretty(&stats)?;
+                    println!("{}", json);
+                }
+                "text" | _ => {
+                    println!("📊 Document Statistics");
+                    println!("─────────────────────");
+                    println!("Characters: {}", stats.char_count);
+                    println!("Words: {}", stats.word_count);
+                    println!("Lines: {}", stats.line_count);
+                    println!("Paragraphs: {}", stats.paragraph_count);
+                    println!("Headings: {}", stats.heading_count);
+                    println!("  H1: {}, H2: {}, H3: {}, H4: {}, H5: {}, H6: {}", 
+                        stats.h1_count, stats.h2_count, stats.h3_count, 
+                        stats.h4_count, stats.h5_count, stats.h6_count);
+                    println!("Links: {}", stats.link_count);
+                    println!("Images: {}", stats.image_count);
+                    println!("Code blocks: {}", stats.code_block_count);
+                    println!("Lists: {}", stats.list_count);
+                    println!("Tables: {}", stats.table_count);
+                    println!("Estimated reading time: {} min", stats.reading_time_minutes);
+                }
+            }
         }
         
         Commands::Bench { input, iterations, format } => {
@@ -142,7 +439,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn read_input(input: Option<&PathBuf>) -> Result<String, Box<dyn std::error::Error>> {
+fn read_input(input: Option<&std::path::Path>) -> Result<String, Box<dyn std::error::Error>> {
     match input {
         Some(path) if path.to_str() == Some("-") => {
             let mut buffer = String::new();
@@ -160,7 +457,7 @@ fn read_input(input: Option<&PathBuf>) -> Result<String, Box<dyn std::error::Err
     }
 }
 
-fn write_output(output: Option<&PathBuf>, content: &str) -> Result<(), Box<dyn std::error::Error>> {
+fn write_output(output: Option<&std::path::Path>, content: &str) -> Result<(), Box<dyn std::error::Error>> {
     match output {
         Some(path) if path.to_str() == Some("-") => {
             print!("{}", content);

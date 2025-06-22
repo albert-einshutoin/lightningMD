@@ -74,6 +74,19 @@ pub enum AstNode {
     HtmlInline {
         content: String,
     },
+    FootnoteReference {
+        name: String,
+    },
+    FootnoteDefinition {
+        name: String,
+        children: Vec<AstNode>,
+    },
+    TaskListMarker {
+        checked: bool,
+    },
+    Strikethrough {
+        children: Vec<AstNode>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,7 +119,8 @@ impl AstNode {
             | Self::TableHead { .. }
             | Self::TableRow { .. }
             | Self::TableCell { .. }
-            | Self::HtmlBlock { .. } => NodeType::Block,
+            | Self::HtmlBlock { .. }
+            | Self::FootnoteDefinition { .. } => NodeType::Block,
 
             Self::Text { .. }
             | Self::Strong { .. }
@@ -116,7 +130,10 @@ impl AstNode {
             | Self::Image { .. }
             | Self::LineBreak
             | Self::SoftBreak
-            | Self::HtmlInline { .. } => NodeType::Inline,
+            | Self::HtmlInline { .. }
+            | Self::FootnoteReference { .. }
+            | Self::TaskListMarker { .. }
+            | Self::Strikethrough { .. } => NodeType::Inline,
         }
     }
 
@@ -135,7 +152,9 @@ impl AstNode {
             | Self::Table { children, .. }
             | Self::TableHead { children }
             | Self::TableRow { children }
-            | Self::TableCell { children } => Some(children),
+            | Self::TableCell { children }
+            | Self::FootnoteDefinition { children, .. }
+            | Self::Strikethrough { children } => Some(children),
 
             Self::Text { .. }
             | Self::Code { .. }
@@ -145,7 +164,9 @@ impl AstNode {
             | Self::LineBreak
             | Self::SoftBreak
             | Self::HtmlBlock { .. }
-            | Self::HtmlInline { .. } => None,
+            | Self::HtmlInline { .. }
+            | Self::FootnoteReference { .. }
+            | Self::TaskListMarker { .. } => None,
         }
     }
 
@@ -164,7 +185,9 @@ impl AstNode {
             | Self::Table { children, .. }
             | Self::TableHead { children }
             | Self::TableRow { children }
-            | Self::TableCell { children } => Some(children),
+            | Self::TableCell { children }
+            | Self::FootnoteDefinition { children, .. }
+            | Self::Strikethrough { children } => Some(children),
 
             Self::Text { .. }
             | Self::Code { .. }
@@ -174,7 +197,9 @@ impl AstNode {
             | Self::LineBreak
             | Self::SoftBreak
             | Self::HtmlBlock { .. }
-            | Self::HtmlInline { .. } => None,
+            | Self::HtmlInline { .. }
+            | Self::FootnoteReference { .. }
+            | Self::TaskListMarker { .. } => None,
         }
     }
 }

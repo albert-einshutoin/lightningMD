@@ -1,6 +1,10 @@
 use lightning_md::{LightningMD, StreamingRenderer, OptimizedHtmlRenderer, HtmlRenderer, Renderer};
 use pulldown_cmark::Options;
 use std::time::Instant;
+use std::fs;
+
+mod common;
+use common::*;
 
 const SAMPLE_MARKDOWN: &str = r#"
 # Performance Test Document
@@ -32,12 +36,12 @@ fn example() {
 #[test]
 fn test_streaming_vs_ast_performance() {
     let lmd = LightningMD::new();
-    let streaming_renderer = StreamingRenderer::new();
+    let _streaming_renderer = StreamingRenderer::new();
     let optimized_renderer = OptimizedHtmlRenderer::new();
     let basic_renderer = HtmlRenderer::new();
     
     // Warm up
-    for _ in 0..10 {
+    for _ in 0..WARMUP_ITERATIONS {
         let _ = lmd.to_html(SAMPLE_MARKDOWN).unwrap();
         let _ = lmd.to_html_with_ast(SAMPLE_MARKDOWN).unwrap();
     }
@@ -101,7 +105,7 @@ fn test_large_document_performance() {
     }
     
     let lmd = LightningMD::new();
-    let streaming_renderer = StreamingRenderer::new();
+    let _streaming_renderer = StreamingRenderer::new();
     
     // Test streaming performance on large document
     let start = Instant::now();
@@ -126,7 +130,7 @@ fn test_large_document_performance() {
     // Streaming should be significantly faster
     let speedup = ast_time.as_nanos() as f64 / streaming_time.as_nanos() as f64;
     println!("Speedup: {:.2}x", speedup);
-    assert!(speedup > 1.5, "Streaming should be at least 1.5x faster, got {:.2}x", speedup);
+    assert!(speedup > MIN_STREAMING_SPEEDUP, "Streaming should be at least {:.1}x faster, got {:.2}x", MIN_STREAMING_SPEEDUP, speedup);
 }
 
 #[test]
@@ -147,7 +151,7 @@ This document has lots of "quotes" and 'apostrophes' and <tags> that need escapi
 ## More Content
 
 Every paragraph has <tags> and "quotes" and 'apostrophes' and & ampersands.
-"#.repeat(100);
+"#.repeat(ESCAPE_TEST_REPEAT);
     
     let streaming_renderer = StreamingRenderer::new();
     let optimized_renderer = OptimizedHtmlRenderer::new();
@@ -156,14 +160,14 @@ Every paragraph has <tags> and "quotes" and 'apostrophes' and & ampersands.
     
     // Test streaming escaping
     let start = Instant::now();
-    for _ in 0..100 {
+    for _ in 0..PERF_TEST_ITERATIONS {
         let _ = streaming_renderer.render_to_html(&escape_heavy, Options::all()).unwrap();
     }
     let streaming_time = start.elapsed();
     
     // Test optimized AST escaping
     let start = Instant::now();
-    for _ in 0..100 {
+    for _ in 0..PERF_TEST_ITERATIONS {
         let ast = lmd.parse(&escape_heavy).unwrap();
         let _ = optimized_renderer.render(&ast).unwrap();
     }
@@ -171,7 +175,7 @@ Every paragraph has <tags> and "quotes" and 'apostrophes' and & ampersands.
     
     // Test basic AST escaping
     let start = Instant::now();
-    for _ in 0..100 {
+    for _ in 0..PERF_TEST_ITERATIONS {
         let ast = lmd.parse(&escape_heavy).unwrap();
         let _ = basic_renderer.render(&ast).unwrap();
     }
@@ -190,12 +194,12 @@ Every paragraph has <tags> and "quotes" and 'apostrophes' and & ampersands.
 fn test_memory_usage_estimation() {
     // This test helps estimate memory usage patterns
     let small_doc = "# Hello\n\nWorld!";
-    let medium_doc = std::fs::read_to_string("tests/fixtures/medium.md").unwrap();
-    let large_doc = std::fs::read_to_string("tests/fixtures/large.md").unwrap();
+    let medium_doc = fs::read_to_string(fixture_path_str(MEDIUM_MD)).unwrap();
+    let large_doc = fs::read_to_string(fixture_path_str(LARGE_MD)).unwrap();
     
     let lmd = LightningMD::new();
     
-    for (name, doc) in [("small", small_doc), ("medium", medium_doc), ("large", large_doc)] {
+    for (name, doc) in [("small", small_doc), ("medium", &medium_doc), ("large", &large_doc)] {
         // Test memory efficiency by comparing input vs output sizes
         let html_streaming = lmd.to_html(doc).unwrap();
         let html_ast = lmd.to_html_with_ast(doc).unwrap();

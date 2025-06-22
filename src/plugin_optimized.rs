@@ -1,5 +1,6 @@
 use crate::{ast::AstNode, error::LMDResult, plugin::*};
 use std::collections::HashMap;
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
 /// High-performance plugin manager with optimization features
@@ -132,13 +133,23 @@ impl OptimizedPluginManager {
 
         // Process children in parallel if possible
         if let Some(children) = node.children_mut() {
-            if children.len() > 4 && self.are_children_independent(children) {
-                // Use rayon for parallel processing of independent children
-                children
-                    .par_iter_mut()
-                    .try_for_each(|child| self.process_node_sequential(child))?;
-            } else {
-                // Fall back to sequential for small or dependent children
+            #[cfg(feature = "parallel")]
+            {
+                if children.len() > 4 && self.are_children_independent(children) {
+                    // Use rayon for parallel processing of independent children
+                    children
+                        .par_iter_mut()
+                        .try_for_each(|child| self.process_node_sequential(child))?;
+                } else {
+                    // Fall back to sequential for small or dependent children
+                    for child in children {
+                        self.process_node_sequential(child)?;
+                    }
+                }
+            }
+            #[cfg(not(feature = "parallel"))]
+            {
+                // Sequential processing when parallel feature is disabled
                 for child in children {
                     self.process_node_sequential(child)?;
                 }

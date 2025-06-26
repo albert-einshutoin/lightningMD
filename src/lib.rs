@@ -24,6 +24,7 @@ pub mod mdx;
 pub mod simd;
 pub mod memory;
 pub mod parallel;
+pub mod commonmark_compliance;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;
@@ -45,6 +46,7 @@ pub use mdx::{MdxParser, MdxOptions, MdxDocument, JsxRuntime, ComponentNaming, r
 pub use simd::{SIMDTextProcessor, MarkdownPattern, PatternMatch, SIMDPerformanceStats, SIMDType};
 pub use memory::{ObjectPool, BufferPool, PoolStats, PoolStatsSummary, ThreadLocalPool, EfficientAstBuilder, MemoryPerformanceMetrics, RenderBuffer};
 pub use parallel::{WorkStealingProcessor, ProcessingTask, TaskPriority, ParallelStats, ParallelProcessingResult, EfficiencyMetrics, parallel_process_files, parallel_batch_process};
+pub use commonmark_compliance::{ComplianceChecker, ComplianceLevel, ComplianceReport, ComplianceTestResult, validate_commonmark_compliance};
 
 /// Main entry point for Markdown processing
 pub struct LightningMD {
@@ -460,6 +462,57 @@ impl LightningMD {
         
         recommendations
     }
+    
+    /// 並列でMarkdownファイルを処理
+    pub fn process_files_parallel(&self, file_paths: &[std::path::PathBuf]) -> LMDResult<ParallelProcessingResult> {
+        parallel_process_files(file_paths, |content| self.to_html(content))
+    }
+    
+    /// 並列でMarkdownコンテンツをバッチ処理
+    pub fn batch_process_parallel(&self, contents: Vec<String>) -> LMDResult<ParallelProcessingResult> {
+        parallel_batch_process(contents, |content| self.to_html(content))
+    }
+    
+    /// カスタムワーカー数で並列処理
+    pub fn process_parallel_with_workers(&self, contents: Vec<String>, worker_count: usize) -> LMDResult<ParallelProcessingResult> {
+        let processor = WorkStealingProcessor::with_workers(worker_count);
+        
+        let tasks: Vec<_> = contents
+            .into_iter()
+            .enumerate()
+            .map(|(i, content)| ProcessingTask::new(i, content))
+            .collect();
+        
+        processor.process_parallel(tasks, |content| self.to_html(content))
+    }
+    
+    /// 並列処理統計を取得
+    pub fn get_parallel_stats(&self) -> ParallelStats {
+        self.parallel_processor.get_stats()
+    }
+    
+    /// 並列プロセッサーをリセット
+    pub fn reset_parallel_processor(&self) {
+        self.parallel_processor.reset();
+    }
+    
+    /// CommonMark準拠レベルでインスタンスを作成
+    pub fn with_commonmark_compliance(level: ComplianceLevel) -> Self {
+        let checker = ComplianceChecker::new(level);
+        let options = checker.get_parser_options();
+        Self::with_options(options)
+    }
+    
+    /// CommonMark準拠テストを実行
+    pub fn run_commonmark_compliance_test(&self) -> LMDResult<ComplianceReport> {
+        let checker = ComplianceChecker::new(ComplianceLevel::Full);
+        checker.run_compliance_tests()
+    }
+    
+    /// 指定されたMarkdownのCommonMark準拠を検証
+    pub fn validate_commonmark(&self, markdown: &str) -> LMDResult<ComplianceTestResult> {
+        validate_commonmark_compliance(markdown)
+    }
 }
 
 /// メモリ効率レポート
@@ -501,39 +554,6 @@ impl MemoryEfficiencyReport {
         }
         
         report
-    }
-    
-    /// 並列でMarkdownファイルを処理
-    pub fn process_files_parallel(&self, file_paths: &[std::path::PathBuf]) -> LMDResult<ParallelProcessingResult> {
-        parallel_process_files(file_paths, |content| self.to_html(content))
-    }
-    
-    /// 並列でMarkdownコンテンツをバッチ処理
-    pub fn batch_process_parallel(&self, contents: Vec<String>) -> LMDResult<ParallelProcessingResult> {
-        parallel_batch_process(contents, |content| self.to_html(content))
-    }
-    
-    /// カスタムワーカー数で並列処理
-    pub fn process_parallel_with_workers(&self, contents: Vec<String>, worker_count: usize) -> LMDResult<ParallelProcessingResult> {
-        let processor = WorkStealingProcessor::with_workers(worker_count);
-        
-        let tasks: Vec<_> = contents
-            .into_iter()
-            .enumerate()
-            .map(|(i, content)| ProcessingTask::new(i, content))
-            .collect();
-        
-        processor.process_parallel(tasks, |content| self.to_html(content))
-    }
-    
-    /// 並列処理統計を取得
-    pub fn get_parallel_stats(&self) -> ParallelStats {
-        self.parallel_processor.get_stats()
-    }
-    
-    /// 並列プロセッサーをリセット
-    pub fn reset_parallel_processor(&self) {
-        self.parallel_processor.reset();
     }
 }
 
@@ -700,5 +720,4 @@ impl ParallelPerformanceReport {
         
         report
     }
-}
 }

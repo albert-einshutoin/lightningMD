@@ -1,0 +1,137 @@
+version: '3.8'
+
+services:
+  # Main benchmark environment
+  benchmark:
+    build:
+      context: ../..
+      dockerfile: benchmarks/environments/Dockerfile
+    container_name: lightningmd-benchmark
+    volumes:
+      - ../results:/benchmarks/results
+      - ../monitoring/data:/benchmarks/monitoring/data
+      - ../../target:/benchmarks/../target
+    environment:
+      - RUST_LOG=info
+      - BENCHMARK_MODE=production
+      - RUSTFLAGS=-C target-cpu=native
+    command: ["node", "framework/runner.js", "--iterations", "1000"]
+    cpus: "4.0"
+    memory: 8G
+    networks:
+      - benchmark-network
+
+  # Performance monitoring service
+  monitor:
+    build:
+      context: ../..
+      dockerfile: benchmarks/environments/Dockerfile
+    container_name: lightningmd-monitor
+    volumes:
+      - ../monitoring/data:/benchmarks/monitoring/data
+      - ../results:/benchmarks/results
+    environment:
+      - NODE_ENV=production
+      - MONITOR_SCHEDULE=0 2 * * *
+      - ALERT_EMAIL_ENABLED=false
+      - ALERT_WEBHOOK_ENABLED=false
+    command: ["node", "monitoring/monitor_daemon.js"]
+    depends_on:
+      - benchmark
+    networks:
+      - benchmark-network
+
+  # Results database (optional)
+  database:
+    image: postgres:15-alpine
+    container_name: lightningmd-db
+    environment:
+      POSTGRES_USER: benchmark
+      POSTGRES_PASSWORD: benchmark123
+      POSTGRES_DB: lightningmd_benchmarks
+    volumes:
+      - benchmark-db-data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    networks:
+      - benchmark-network
+
+  # Dashboard service (optional)
+  dashboard:
+    build:
+      context: ../..
+      dockerfile: benchmarks/environments/Dockerfile
+    container_name: lightningmd-dashboard
+    volumes:
+      - ../monitoring/data:/benchmarks/monitoring/data
+      - ../results:/benchmarks/results
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+    command: ["node", "dashboard/server.js"]
+    ports:
+      - "3000:3000"
+    depends_on:
+      - database
+    networks:
+      - benchmark-network
+
+  # Load testing environment
+  load-test:
+    build:
+      context: ../..
+      dockerfile: benchmarks/environments/Dockerfile
+    container_name: lightningmd-load-test
+    volumes:
+      - ../results:/benchmarks/results
+      - ../../target:/benchmarks/../target
+    environment:
+      - RUST_LOG=warn
+      - BENCHMARK_MODE=load_test
+      - ITERATIONS=10000
+      - PARALLEL_WORKERS=16
+    command: ["node", "framework/load_test.js"]
+    cpus: "8.0"
+    memory: 16G
+    networks:
+      - benchmark-network
+
+  # Cross-platform testing
+  benchmark-alpine:
+    build:
+      context: ../..
+      dockerfile: benchmarks/environments/Dockerfile.alpine
+    container_name: lightningmd-benchmark-alpine
+    volumes:
+      - ../results:/benchmarks/results
+    environment:
+      - PLATFORM=alpine
+      - RUST_LOG=info
+    command: ["node", "framework/runner.js", "--output", "/benchmarks/results/alpine"]
+    networks:
+      - benchmark-network
+
+  # ARM64 testing (if supported)
+  benchmark-arm64:
+    build:
+      context: ../..
+      dockerfile: benchmarks/environments/Dockerfile.arm64
+    container_name: lightningmd-benchmark-arm64
+    platform: linux/arm64
+    volumes:
+      - ../results:/benchmarks/results
+    environment:
+      - PLATFORM=arm64
+      - RUST_LOG=info
+    command: ["node", "framework/runner.js", "--output", "/benchmarks/results/arm64"]
+    networks:
+      - benchmark-network
+
+volumes:
+  benchmark-db-data:
+    driver: local
+
+networks:
+  benchmark-network:
+    driver: bridge

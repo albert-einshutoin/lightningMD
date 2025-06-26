@@ -2,7 +2,7 @@
 use wasm_bindgen::prelude::*;
 
 #[cfg(feature = "wasm")]
-use crate::{LightningMD, HtmlRenderer, JsonRenderer, Renderer, ParserOptions, SecurityMode, SandboxConfig, SecurityReport, DocumentAnalyzer, AnalysisOptions, HtmlToMarkdownConverter, ConversionOptions, WysiwygEditor, CustomRenderer, OutputFormatConfig, PredefinedTemplates};
+use crate::{LightningMD, HtmlRenderer, JsonRenderer, Renderer, ParserOptions, SecurityMode, SandboxConfig, SecurityReport, DocumentAnalyzer, AnalysisOptions, HtmlToMarkdownConverter, ConversionOptions, WysiwygEditor, CustomRenderer, OutputFormatConfig, PredefinedTemplates, MdxParser, MdxOptions, MdxRenderer, MdxRenderOptions};
 
 #[cfg(feature = "wasm")]
 #[wasm_bindgen(start)]
@@ -275,6 +275,47 @@ impl WasmLightningMD {
         
         Ok(result.content)
     }
+    
+    /// Parse MDX content
+    #[wasm_bindgen(js_name = "parseMdx")]
+    pub fn parse_mdx(&self, content: &str, options: JsValue) -> Result<JsValue, JsValue> {
+        let mdx_options: MdxOptions = serde_wasm_bindgen::from_value(options)
+            .map_err(|e| JsValue::from_str(&format!("Invalid MDX options: {}", e)))?;
+        
+        let mut parser = MdxParser::new();
+        parser.set_options(mdx_options);
+        
+        let document = parser.parse(content)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        serde_wasm_bindgen::to_value(&document)
+            .map_err(|e| JsValue::from_str(&format!("Serialization error: {}", e)))
+    }
+    
+    /// Render MDX to JavaScript/TypeScript
+    #[wasm_bindgen(js_name = "renderMdx")]
+    pub fn render_mdx(&self, content: &str, mdx_options: JsValue, render_options: JsValue) -> Result<JsValue, JsValue> {
+        let mdx_opts: MdxOptions = serde_wasm_bindgen::from_value(mdx_options)
+            .map_err(|e| JsValue::from_str(&format!("Invalid MDX options: {}", e)))?;
+        
+        let render_opts: MdxRenderOptions = serde_wasm_bindgen::from_value(render_options)
+            .map_err(|e| JsValue::from_str(&format!("Invalid render options: {}", e)))?;
+        
+        // Parse MDX
+        let mut parser = MdxParser::new();
+        parser.set_options(mdx_opts);
+        
+        let document = parser.parse(content)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        // Render to code
+        let renderer = MdxRenderer::with_options(render_opts);
+        let result = renderer.render_mdx(&document)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        serde_wasm_bindgen::to_value(&result)
+            .map_err(|e| JsValue::from_str(&format!("Serialization error: {}", e)))
+    }
 }
 
 #[cfg(feature = "wasm")]
@@ -334,4 +375,39 @@ pub fn markdown_to_json(markdown: &str) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = "getVersion")]
 pub fn get_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[cfg(feature = "wasm")]
+#[wasm_bindgen(js_name = "mdxToReact")]
+pub fn mdx_to_react(content: &str) -> Result<String, JsValue> {
+    let mut parser = MdxParser::new();
+    let document = parser.parse(content)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    
+    let mut render_options = MdxRenderOptions::default();
+    render_options.output_format = super::mdx::renderer::OutputFormat::ReactComponent;
+    
+    let renderer = MdxRenderer::with_options(render_options);
+    let result = renderer.render_mdx(&document)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    
+    Ok(result.code)
+}
+
+#[cfg(feature = "wasm")]
+#[wasm_bindgen(js_name = "mdxToTypeScript")]
+pub fn mdx_to_typescript(content: &str) -> Result<String, JsValue> {
+    let mut parser = MdxParser::new();
+    let document = parser.parse(content)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    
+    let mut render_options = MdxRenderOptions::default();
+    render_options.output_format = super::mdx::renderer::OutputFormat::TypeScript;
+    render_options.typescript = true;
+    
+    let renderer = MdxRenderer::with_options(render_options);
+    let result = renderer.render_mdx(&document)
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    
+    Ok(result.code)
 }

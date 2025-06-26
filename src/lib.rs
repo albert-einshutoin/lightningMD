@@ -20,6 +20,7 @@ pub mod sanitizer;
 pub mod plugins;
 pub mod analysis;
 pub mod editor;
+pub mod mdx;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;
@@ -37,6 +38,7 @@ pub use plugins::{GfmPluginManager, AutoLinkPlugin, EmojiPlugin, MentionPlugin, 
 pub use security::{Sandbox, SandboxConfig, SecurityReport, SecurityViolation};
 pub use analysis::{DocumentAnalyzer, DocumentAnalysis, AnalysisOptions, DocumentMetrics, DocumentStructure, ExtractedContent, DocumentInsights};
 pub use editor::{HtmlToMarkdownConverter, ConversionOptions, WysiwygEditor, EditingSession, SyncManager, DiffDetector, ContentMerger};
+pub use mdx::{MdxParser, MdxOptions, MdxDocument, JsxRuntime, ComponentNaming, renderer::{MdxRenderer, MdxRenderOptions, OutputFormat}};
 
 /// Main entry point for Markdown processing
 pub struct LightningMD {

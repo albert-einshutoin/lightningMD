@@ -1,5 +1,5 @@
 use clap::{Parser, Subcommand};
-use lightning_md::{LightningMD, HtmlRenderer, JsonRenderer, Renderer, AstNode, SandboxConfig, SecurityReport, DocumentAnalyzer, AnalysisOptions, HeadingNode, ParserOptions, HtmlToMarkdownConverter, ConversionOptions, CustomRenderer, OutputFormat, OutputFormatConfig, TemplateConfig as CustomTemplateConfig, PredefinedTemplates, RenderingResult};
+use lightning_md::{LightningMD, HtmlRenderer, JsonRenderer, Renderer, AstNode, SandboxConfig, SecurityReport, DocumentAnalyzer, AnalysisOptions, HeadingNode, ParserOptions, HtmlToMarkdownConverter, ConversionOptions, CustomRenderer, OutputFormat, OutputFormatConfig, TemplateConfig as CustomTemplateConfig, PredefinedTemplates, RenderingResult, MdxParser, MdxOptions, JsxRuntime, ComponentNaming, MdxRenderer, MdxRenderOptions};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -397,6 +397,56 @@ enum Commands {
         /// Output directory for additional files
         #[arg(long)]
         assets_dir: Option<PathBuf>,
+    },
+    /// MDX processing with React component support
+    Mdx {
+        /// Input MDX file (use - for stdin)
+        #[arg(short, long)]
+        input: Option<PathBuf>,
+        
+        /// Output file (use - for stdout)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        
+        /// Output format (js, ts, react, html, json)
+        #[arg(short, long, default_value = "js")]
+        format: String,
+        
+        /// JSX runtime (react, preact, vue, solid)
+        #[arg(long, default_value = "react")]
+        runtime: String,
+        
+        /// Generate TypeScript output
+        #[arg(long)]
+        typescript: bool,
+        
+        /// Include import statements
+        #[arg(long, default_value = "true")]
+        include_imports: bool,
+        
+        /// Include export statements
+        #[arg(long, default_value = "true")]
+        include_exports: bool,
+        
+        /// Pretty print output
+        #[arg(long)]
+        pretty: bool,
+        
+        /// Development mode (includes extra debugging)
+        #[arg(long)]
+        development: bool,
+        
+        /// Component wrapper (none, fragment, div, custom)
+        #[arg(long, default_value = "fragment")]
+        wrapper: String,
+        
+        /// Strict JSX validation
+        #[arg(long)]
+        strict: bool,
+        
+        /// Show MDX analysis
+        #[arg(long)]
+        analyze: bool,
     },
 }
 
@@ -1495,6 +1545,175 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             
             println!("\n✅ Rendering complete!");
         }
+        
+        Commands::Mdx {
+            input,
+            output,
+            format,
+            runtime,
+            typescript,
+            include_imports,
+            include_exports,
+            pretty,
+            development,
+            wrapper,
+            strict,
+            analyze,
+        } => {
+            let mdx_content = read_input(input.as_deref())?;
+            
+            println!("🚀 MDX Processing");
+            println!("════════════════");
+            println!("Format: {}", format);
+            println!("Runtime: {}", runtime);
+            println!("TypeScript: {}", typescript);
+            println!("Development: {}", development);
+            
+            // Create MDX options
+            let jsx_runtime = match runtime.as_str() {
+                "react" => JsxRuntime::ReactAutomatic,
+                "preact" => JsxRuntime::Preact,
+                "vue" => JsxRuntime::Vue,
+                "solid" => JsxRuntime::Solid,
+                custom => JsxRuntime::Custom(custom.to_string()),
+            };
+            
+            let mdx_options = MdxOptions {
+                jsx_expressions: true,
+                imports_exports: include_imports || include_exports,
+                prop_spreading: true,
+                strict_jsx: strict,
+                component_naming: ComponentNaming::PascalCase,
+                fragment_wrapper: "React.Fragment".to_string(),
+                development_mode: development,
+                jsx_runtime,
+                jsx_pragma: None,
+                jsx_fragment: None,
+            };
+            
+            // Parse MDX document
+            println!("\n📝 Parsing MDX...");
+            let mdx_parser = MdxParser::with_options(mdx_options.clone());
+            let mdx_document = mdx_parser.parse(&mdx_content)?;
+            
+            if analyze {
+                println!("\n📊 MDX Analysis:");
+                println!("─────────────────");
+                println!("Imports: {}", mdx_document.imports.len());
+                println!("Exports: {}", mdx_document.exports.len());
+                println!("Components: {}", mdx_document.component_usage.len());
+                println!("JSX Expressions: {}", mdx_document.mdx_metadata.jsx_expressions);
+                println!("Interactive Elements: {}", mdx_document.mdx_metadata.interactive_elements.len());
+                println!("Complexity Score: {:.1}", mdx_document.mdx_metadata.complexity_score);
+                
+                if !mdx_document.frontmatter.is_empty() {
+                    println!("\n📋 Frontmatter:");
+                    for (key, value) in &mdx_document.frontmatter {
+                        println!("  {}: {}", key, format_frontmatter_value(value));
+                    }
+                }
+                
+                if !mdx_document.component_usage.is_empty() {
+                    println!("\n🧩 Component Usage:");
+                    for (component, count) in &mdx_document.component_usage {
+                        println!("  {}: {} times", component, count);
+                    }
+                }
+                
+                if !mdx_document.imports.is_empty() {
+                    println!("\n📥 Imports:");
+                    for import in &mdx_document.imports {
+                        println!("  {} from '{}'", 
+                            import.default_import.as_deref()
+                                .or(import.namespace_import.as_deref())
+                                .unwrap_or("{ ... }"), 
+                            import.source
+                        );
+                    }
+                }
+                
+                if !mdx_document.exports.is_empty() {
+                    println!("\n📤 Exports:");
+                    for export in &mdx_document.exports {
+                        match &export.export_type {
+                            lightning_md::mdx::ExportType::Default => println!("  default export"),
+                            lightning_md::mdx::ExportType::Named => {
+                                if export.named_exports.is_empty() {
+                                    println!("  {}", export.name.as_deref().unwrap_or("unknown"));
+                                } else {
+                                    let names: Vec<String> = export.named_exports.iter()
+                                        .map(|e| e.name.clone())
+                                        .collect();
+                                    println!("  {{ {} }}", names.join(", "));
+                                }
+                            }
+                            lightning_md::mdx::ExportType::ReExport => println!("  re-export"),
+                        }
+                    }
+                }
+            }
+            
+            // Create render options
+            let output_format = match format.as_str() {
+                "js" => lightning_md::mdx::renderer::OutputFormat::JavaScript,
+                "ts" => lightning_md::mdx::renderer::OutputFormat::TypeScript,
+                "react" => lightning_md::mdx::renderer::OutputFormat::ReactComponent,
+                "html" => lightning_md::mdx::renderer::OutputFormat::StaticHtml,
+                "json" => lightning_md::mdx::renderer::OutputFormat::Json,
+                _ => lightning_md::mdx::renderer::OutputFormat::JavaScript,
+            };
+            
+            let component_wrapper = match wrapper.as_str() {
+                "none" => lightning_md::mdx::renderer::ComponentWrapper::None,
+                "fragment" => lightning_md::mdx::renderer::ComponentWrapper::Fragment,
+                "div" => lightning_md::mdx::renderer::ComponentWrapper::Div,
+                custom => lightning_md::mdx::renderer::ComponentWrapper::Custom(custom.to_string()),
+            };
+            
+            let render_options = MdxRenderOptions {
+                runtime: jsx_runtime,
+                include_imports,
+                include_exports,
+                typescript: typescript || format == "ts",
+                pretty_print: pretty,
+                source_maps: development,
+                development,
+                output_format,
+                component_wrapper,
+            };
+            
+            // Render MDX
+            println!("\n🔄 Rendering MDX...");
+            let mdx_renderer = MdxRenderer::with_options(render_options);
+            let render_result = mdx_renderer.render_mdx(&mdx_document)?;
+            
+            // Write output
+            write_output(output.as_deref(), &render_result.code)?;
+            
+            // Show statistics
+            println!("\n📊 Render Statistics:");
+            println!("Lines of Code: {}", render_result.metadata.lines_of_code);
+            println!("Components: {}", render_result.metadata.component_count);
+            println!("JSX Elements: {}", render_result.metadata.jsx_elements);
+            println!("Interactive Elements: {}", render_result.metadata.interactive_elements);
+            println!("Render Time: {}ms", render_result.metadata.render_time_ms);
+            
+            if !render_result.components.is_empty() {
+                println!("\n🧩 Components Used:");
+                for component in &render_result.components {
+                    println!("  • {}", component);
+                }
+            }
+            
+            if development && !render_result.imports.is_empty() {
+                println!("\n📥 Generated Imports:");
+                for import in &render_result.imports {
+                    println!("  {}", import);
+                }
+            }
+            
+            println!("\n✅ MDX processing complete!");
+        }
     }
 
     Ok(())
@@ -1997,5 +2216,17 @@ fn format_template_value(value: &lightning_md::renderer::custom::TemplateValue) 
         lightning_md::renderer::custom::TemplateValue::Array(arr) => format!("[Array with {} items]", arr.len()),
         lightning_md::renderer::custom::TemplateValue::Object(obj) => format!("{{Object with {} keys}}", obj.len()),
         lightning_md::renderer::custom::TemplateValue::Null => "null".to_string(),
+    }
+}
+
+/// Format frontmatter value for display
+fn format_frontmatter_value(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Number(n) => n.to_string(),
+        serde_json::Value::Bool(b) => b.to_string(),
+        serde_json::Value::Array(arr) => format!("[Array with {} items]", arr.len()),
+        serde_json::Value::Object(obj) => format!("{{Object with {} keys}}", obj.len()),
+        serde_json::Value::Null => "null".to_string(),
     }
 }

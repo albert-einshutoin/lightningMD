@@ -8,6 +8,7 @@ Ultra-fast Markdown to HTML converter built in Rust with WebAssembly support.
 - **🌐 WASM Ready**: First-class WebAssembly support for browser and Node.js
 - **🔧 Extensible**: Plugin system for custom processing and rendering
 - **📊 Multiple Outputs**: HTML, JSON AST, and custom formats
+- **⚛️ MDX Support**: React component integration with JSX syntax
 - **🛡️ Secure**: Built-in XSS protection and input sanitization
 - **📱 Universal**: CLI tool, library, and JavaScript bindings
 
@@ -24,6 +25,9 @@ lmd html -i document.md -o output.html
 
 # Convert to JSON AST
 lmd json -i document.md -o ast.json --pretty
+
+# Convert MDX to React component
+lmd mdx -i component.mdx -o Component.jsx --format react
 
 # Benchmark performance
 lmd bench -i large-document.md -n 1000
@@ -44,16 +48,27 @@ fn main() {
 ### JavaScript/TypeScript Usage
 
 ```javascript
-import { markdownToHtml, LightningMD } from '@lightning-md/core';
+import { markdownToHtml, mdxToReact, LightningMD } from '@lightning-md/core';
 
 // Simple usage
 const html = await markdownToHtml('# Hello **World**!');
+
+// MDX to React
+const reactCode = await mdxToReact(`
+# Hello from MDX!
+
+<MyComponent prop="value" />
+
+export default function() {
+  return <div>This is MDX!</div>;
+}
+`);
 
 // Advanced usage
 const lmd = new LightningMD();
 await lmd.init();
 const html = lmd.toHtml('# Hello **World**!');
-const ast = lmd.parse('# Hello **World**!');
+const mdxResult = lmd.renderMdx(mdxContent, mdxOptions, renderOptions);
 ```
 
 ## Architecture
@@ -84,6 +99,96 @@ impl BlockPlugin for CustomPlugin {
 
 let mut manager = PluginManager::new();
 manager.add_block_plugin(Box::new(CustomPlugin));
+```
+
+## MDX Support
+
+LightningMD includes comprehensive MDX support, allowing you to embed JSX components in Markdown:
+
+### MDX Features
+
+- **JSX Components**: Embed React components directly in Markdown
+- **Frontmatter**: YAML, TOML, and JSON metadata support
+- **Import/Export**: ES6 module syntax with component imports
+- **Multiple Runtimes**: React, Preact, Vue, Solid.js support
+- **TypeScript**: Full TypeScript output generation
+- **Built-in Components**: CodeBlock, Alert, Tabs, Chart components
+
+### MDX CLI Usage
+
+```bash
+# Convert MDX to React component
+lmd mdx -i blog-post.mdx -o BlogPost.jsx --format react
+
+# Generate TypeScript component
+lmd mdx -i docs.mdx -o Docs.tsx --format ts --typescript
+
+# Multiple runtime support
+lmd mdx -i component.mdx -o output.js --runtime preact
+
+# Development mode with analysis
+lmd mdx -i content.mdx --development --analyze
+```
+
+### MDX Library Usage
+
+```rust
+use lightning_md::mdx::{MdxParser, MdxRenderer, MdxOptions, JsxRuntime};
+
+let mut parser = MdxParser::new();
+let options = MdxOptions {
+    jsx_runtime: JsxRuntime::ReactAutomatic,
+    allow_dangerous_html: false,
+    component_naming: ComponentNaming::PascalCase,
+    ..Default::default()
+};
+parser.set_options(options);
+
+let document = parser.parse(mdx_content)?;
+let renderer = MdxRenderer::new();
+let result = renderer.render_mdx(&document)?;
+
+println!("Generated code: {}", result.code);
+```
+
+### MDX Example
+
+```mdx
+---
+title: "My Blog Post"
+author: "John Doe"
+tags: ["react", "mdx"]
+---
+
+import { MyButton } from './components/Button';
+import Chart from './Chart';
+
+# Welcome to MDX!
+
+This is **Markdown** with JSX components:
+
+<MyButton variant="primary">
+  Click me!
+</MyButton>
+
+Here's some data visualization:
+
+<Chart 
+  data={[1, 2, 3, 4, 5]} 
+  type="line"
+  title="Sample Data"
+/>
+
+## Code Example
+
+```javascript
+const greeting = "Hello from MDX!";
+console.log(greeting);
+```
+
+export default function Layout({ children }) {
+  return <div className="blog-post">{children}</div>;
+}
 ```
 
 ## Performance
@@ -145,6 +250,13 @@ src/
 ├── plugin.rs       # Plugin system
 ├── error.rs        # Error types
 ├── wasm.rs         # WebAssembly bindings
+├── mdx/            # MDX support modules
+│   ├── mod.rs      # Main MDX interface
+│   ├── jsx.rs      # JSX parsing
+│   ├── components.rs # Component registry
+│   ├── transformer.rs # JSX transformation
+│   ├── parser.rs   # Advanced parsing
+│   └── renderer.rs # MDX rendering
 └── bin/cli.rs      # CLI implementation
 
 tests/
@@ -209,6 +321,9 @@ at your option.
 
 ## Roadmap
 
+- [x] **MDX Support**: React component integration with JSX syntax ✅
+- [ ] **Runtime Environment**: Node.js/Deno/Bun compatibility
+- [ ] **CDN Distribution**: Cloud-based content delivery
 - [ ] Math equation support (KaTeX integration)
 - [ ] Additional output formats (PDF, EPUB)
 - [ ] Real-time collaborative editing support

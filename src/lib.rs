@@ -520,18 +520,21 @@ impl LightningMD {
     }
     
     /// プラグインを登録
-    pub fn register_plugin<P: LightningPlugin + 'static>(&mut self, plugin: P) -> Result<(), PluginError> {
+    pub fn register_plugin<P: LightningPlugin + 'static>(&mut self, plugin: P) -> LMDResult<()> {
         self.plugin_registry.register(plugin)
+            .map_err(|e| LMDError::ProcessingError(e.to_string()))
     }
     
     /// プラグインを削除
-    pub fn unregister_plugin(&mut self, plugin_name: &str) -> Result<(), PluginError> {
+    pub fn unregister_plugin(&mut self, plugin_name: &str) -> LMDResult<()> {
         self.plugin_registry.unregister(plugin_name)
+            .map_err(|e| LMDError::ProcessingError(e.to_string()))
     }
     
     /// プラグインを設定
-    pub fn configure_plugin(&mut self, plugin_name: &str, config: PluginConfig) -> Result<(), PluginError> {
+    pub fn configure_plugin(&mut self, plugin_name: &str, config: PluginConfig) -> LMDResult<()> {
         self.plugin_registry.configure(plugin_name, config)
+            .map_err(|e| LMDError::ProcessingError(e.to_string()))
     }
     
     /// プラグインレジストリレポートを取得

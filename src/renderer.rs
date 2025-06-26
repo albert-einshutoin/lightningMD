@@ -270,6 +270,16 @@ impl Renderer for HtmlRenderer {
                 let content = self.render_children(children)?;
                 Ok(format!("<del>{content}</del>"))
             }
+
+            AstNode::InlineMath { content } => {
+                let escaped = self.escape_html_text(content);
+                Ok(format!("<span class=\"math inline\">{}</span>", escaped))
+            }
+
+            AstNode::DisplayMath { content } => {
+                let escaped = self.escape_html_text(content);
+                Ok(format!("<div class=\"math display\">{}</div>", escaped))
+            }
         }
     }
 }

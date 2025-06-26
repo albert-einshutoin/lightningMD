@@ -87,6 +87,14 @@ pub enum AstNode {
     Strikethrough {
         children: Vec<AstNode>,
     },
+    /// Inline math (LaTeX) - $...$
+    InlineMath {
+        content: String,
+    },
+    /// Display math (LaTeX) - $$...$$
+    DisplayMath {
+        content: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -133,7 +141,10 @@ impl AstNode {
             | Self::HtmlInline { .. }
             | Self::FootnoteReference { .. }
             | Self::TaskListMarker { .. }
-            | Self::Strikethrough { .. } => NodeType::Inline,
+            | Self::Strikethrough { .. }
+            | Self::InlineMath { .. } => NodeType::Inline,
+
+            Self::DisplayMath { .. } => NodeType::Block,
         }
     }
 
@@ -166,7 +177,9 @@ impl AstNode {
             | Self::HtmlBlock { .. }
             | Self::HtmlInline { .. }
             | Self::FootnoteReference { .. }
-            | Self::TaskListMarker { .. } => None,
+            | Self::TaskListMarker { .. }
+            | Self::InlineMath { .. }
+            | Self::DisplayMath { .. } => None,
         }
     }
 
@@ -199,7 +212,9 @@ impl AstNode {
             | Self::HtmlBlock { .. }
             | Self::HtmlInline { .. }
             | Self::FootnoteReference { .. }
-            | Self::TaskListMarker { .. } => None,
+            | Self::TaskListMarker { .. }
+            | Self::InlineMath { .. }
+            | Self::DisplayMath { .. } => None,
         }
     }
 }

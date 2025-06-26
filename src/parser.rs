@@ -21,6 +21,7 @@ impl Parser {
         options.insert(Options::ENABLE_STRIKETHROUGH);
         options.insert(Options::ENABLE_TASKLISTS);
         options.insert(Options::ENABLE_SMART_PUNCTUATION);
+        options.insert(Options::ENABLE_MATH);
 
         Self { options }
     }
@@ -321,31 +322,31 @@ impl Parser {
                     }
                 }
                 Event::InlineMath(math) => {
-                    // TODO: Implement inline math support
-                    let text_node = AstNode::Text {
-                        content: format!("${}", math),
+                    // Inline math support: $...$
+                    let math_node = AstNode::InlineMath {
+                        content: math.into(),
                     };
                     
                     if let Some(parent) = node_stack.last_mut() {
                         if let Some(children) = parent.children_mut() {
-                            children.push(text_node);
+                            children.push(math_node);
                         }
                     } else {
-                        document_children.push(text_node);
+                        document_children.push(math_node);
                     }
                 }
                 Event::DisplayMath(math) => {
-                    // TODO: Implement display math support
-                    let text_node = AstNode::Text {
-                        content: format!("$${}$$", math),
+                    // Display math support: $$...$$
+                    let math_node = AstNode::DisplayMath {
+                        content: math.into(),
                     };
                     
                     if let Some(parent) = node_stack.last_mut() {
                         if let Some(children) = parent.children_mut() {
-                            children.push(text_node);
+                            children.push(math_node);
                         }
                     } else {
-                        document_children.push(text_node);
+                        document_children.push(math_node);
                     }
                 }
                 Event::InlineHtml(html) => {

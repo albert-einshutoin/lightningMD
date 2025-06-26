@@ -25,6 +25,7 @@ pub mod simd;
 pub mod memory;
 pub mod parallel;
 pub mod commonmark_compliance;
+pub mod plugin_sdk;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;
@@ -47,6 +48,7 @@ pub use simd::{SIMDTextProcessor, MarkdownPattern, PatternMatch, SIMDPerformance
 pub use memory::{ObjectPool, BufferPool, PoolStats, PoolStatsSummary, ThreadLocalPool, EfficientAstBuilder, MemoryPerformanceMetrics, RenderBuffer};
 pub use parallel::{WorkStealingProcessor, ProcessingTask, TaskPriority, ParallelStats, ParallelProcessingResult, EfficiencyMetrics, parallel_process_files, parallel_batch_process};
 pub use commonmark_compliance::{ComplianceChecker, ComplianceLevel, ComplianceReport, ComplianceTestResult, validate_commonmark_compliance};
+pub use plugin_sdk::{LightningPlugin, AstProcessorPlugin, TextProcessorPlugin, HtmlProcessorPlugin, PluginRegistry, PluginMetadata, PluginConfig, PluginContext, PluginData, PluginHook, PluginPriority, PluginError, PluginRegistryReport};
 
 /// Main entry point for Markdown processing
 pub struct LightningMD {
@@ -59,6 +61,7 @@ pub struct LightningMD {
     ast_builder: EfficientAstBuilder,
     memory_metrics: std::sync::Arc<std::sync::Mutex<MemoryPerformanceMetrics>>,
     parallel_processor: WorkStealingProcessor,
+    plugin_registry: PluginRegistry,
 }
 
 impl Default for LightningMD {
@@ -84,6 +87,7 @@ impl LightningMD {
             ast_builder: EfficientAstBuilder::new(),
             memory_metrics: std::sync::Arc::new(std::sync::Mutex::new(MemoryPerformanceMetrics::new())),
             parallel_processor: WorkStealingProcessor::new(),
+            plugin_registry: PluginRegistry::new(),
         }
     }
     
@@ -130,6 +134,7 @@ impl LightningMD {
             ast_builder: EfficientAstBuilder::new(),
             memory_metrics: std::sync::Arc::new(std::sync::Mutex::new(MemoryPerformanceMetrics::new())),
             parallel_processor: WorkStealingProcessor::new(),
+            plugin_registry: PluginRegistry::new(),
         }
     }
     
@@ -512,6 +517,86 @@ impl LightningMD {
     /// 指定されたMarkdownのCommonMark準拠を検証
     pub fn validate_commonmark(&self, markdown: &str) -> LMDResult<ComplianceTestResult> {
         validate_commonmark_compliance(markdown)
+    }
+    
+    /// プラグインを登録
+    pub fn register_plugin<P: LightningPlugin + 'static>(&mut self, plugin: P) -> Result<(), PluginError> {
+        self.plugin_registry.register(plugin)
+    }
+    
+    /// プラグインを削除
+    pub fn unregister_plugin(&mut self, plugin_name: &str) -> Result<(), PluginError> {
+        self.plugin_registry.unregister(plugin_name)
+    }
+    
+    /// プラグインを設定
+    pub fn configure_plugin(&mut self, plugin_name: &str, config: PluginConfig) -> Result<(), PluginError> {
+        self.plugin_registry.configure(plugin_name, config)
+    }
+    
+    /// プラグインレジストリレポートを取得
+    pub fn get_plugin_report(&self) -> PluginRegistryReport {
+        self.plugin_registry.generate_report()
+    }
+    
+    /// プラグインを使用してMarkdownを処理
+    pub fn to_html_with_plugins(&mut self, markdown: &str) -> LMDResult<String> {
+        // Pre-parse hook
+        let mut data = PluginData::Markdown(markdown.to_string());
+        self.plugin_registry.execute_hook(PluginHook::PreParse, &mut data)
+            .map_err(|e| LMDError::ProcessingError(e.to_string()))?;
+        
+        let markdown_content = match data {
+            PluginData::Markdown(text) => text,
+            _ => markdown.to_string(),
+        };
+        
+        // Parse AST
+        let mut ast = vec![self.parse(&markdown_content)?];
+        
+        // Post-parse hook
+        let mut data = PluginData::Ast(ast);
+        self.plugin_registry.execute_hook(PluginHook::PostParse, &mut data)
+            .map_err(|e| LMDError::ProcessingError(e.to_string()))?;
+        
+        ast = match data {
+            PluginData::Ast(nodes) => nodes,
+            _ => vec![self.parse(&markdown_content)?],
+        };
+        
+        // Pre-render hook
+        let mut data = PluginData::Ast(ast.clone());
+        self.plugin_registry.execute_hook(PluginHook::PreRender, &mut data)
+            .map_err(|e| LMDError::ProcessingError(e.to_string()))?;
+        
+        ast = match data {
+            PluginData::Ast(nodes) => nodes,
+            _ => ast,
+        };
+        
+        // Render HTML
+        let renderer = HtmlRenderer::new();
+        let mut html = if ast.len() == 1 {
+            renderer.render(&ast[0])?
+        } else {
+            // Multiple nodes, render each and concatenate
+            ast.iter()
+                .map(|node| renderer.render(node))
+                .collect::<Result<Vec<_>, _>>()?
+                .join("")
+        };
+        
+        // Post-render hook
+        let mut data = PluginData::Html(html);
+        self.plugin_registry.execute_hook(PluginHook::PostRender, &mut data)
+            .map_err(|e| LMDError::ProcessingError(e.to_string()))?;
+        
+        html = match data {
+            PluginData::Html(output) => output,
+            _ => html,
+        };
+        
+        Ok(html)
     }
 }
 

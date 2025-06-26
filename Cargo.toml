@@ -48,6 +48,7 @@ json = []
 mdx = []
 wasm = ["wasm-bindgen", "wasm-bindgen-futures", "serde-wasm-bindgen", "js-sys", "web-sys"]
 parallel = ["rayon"]
+simd = []
 
 [[bench]]
 name = "parser_bench"
@@ -55,4 +56,8 @@ harness = false
 
 [[bench]]
 name = "renderer_bench"
+harness = false
+
+[[bench]]
+name = "simd_bench"
 harness = false

@@ -21,6 +21,8 @@ pub mod plugins;
 pub mod analysis;
 pub mod editor;
 pub mod mdx;
+pub mod simd;
+pub mod memory;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;
@@ -39,6 +41,8 @@ pub use security::{Sandbox, SandboxConfig, SecurityReport, SecurityViolation};
 pub use analysis::{DocumentAnalyzer, DocumentAnalysis, AnalysisOptions, DocumentMetrics, DocumentStructure, ExtractedContent, DocumentInsights};
 pub use editor::{HtmlToMarkdownConverter, ConversionOptions, WysiwygEditor, EditingSession, SyncManager, DiffDetector, ContentMerger};
 pub use mdx::{MdxParser, MdxOptions, MdxDocument, JsxRuntime, ComponentNaming, renderer::{MdxRenderer, MdxRenderOptions, OutputFormat}};
+pub use simd::{SIMDTextProcessor, MarkdownPattern, PatternMatch, SIMDPerformanceStats, SIMDType};
+pub use memory::{ObjectPool, BufferPool, PoolStats, PoolStatsSummary, ThreadLocalPool, EfficientAstBuilder, MemoryPerformanceMetrics, RenderBuffer};
 
 /// Main entry point for Markdown processing
 pub struct LightningMD {
@@ -47,6 +51,9 @@ pub struct LightningMD {
     options: ParserOptions,
     security_config: SecurityConfig,
     gfm_manager: Option<GfmPluginManager>,
+    buffer_pool: BufferPool,
+    ast_builder: EfficientAstBuilder,
+    memory_metrics: std::sync::Arc<std::sync::Mutex<MemoryPerformanceMetrics>>,
 }
 
 impl Default for LightningMD {
@@ -68,6 +75,9 @@ impl LightningMD {
             options,
             security_config,
             gfm_manager: None,
+            buffer_pool: BufferPool::new(),
+            ast_builder: EfficientAstBuilder::new(),
+            memory_metrics: std::sync::Arc::new(std::sync::Mutex::new(MemoryPerformanceMetrics::new())),
         }
     }
     
@@ -110,6 +120,9 @@ impl LightningMD {
             options,
             security_config,
             gfm_manager,
+            buffer_pool: BufferPool::new(),
+            ast_builder: EfficientAstBuilder::new(),
+            memory_metrics: std::sync::Arc::new(std::sync::Mutex::new(MemoryPerformanceMetrics::new())),
         }
     }
     
@@ -345,4 +358,144 @@ impl LightningMD {
     pub fn create_wysiwyg_editor(&self, initial_markdown: String) -> LMDResult<WysiwygEditor> {
         WysiwygEditor::new(initial_markdown)
     }
+    
+    /// Convert Markdown to HTML using memory-optimized rendering
+    pub fn to_html_optimized(&self, markdown: &str) -> LMDResult<String> {
+        let mut render_buffer = self.buffer_pool.acquire_render_buffer();
+        
+        // 予想される出力サイズで容量を予約
+        let estimated_size = markdown.len() * 2; // HTMLは通常Markdownの1.5-3倍
+        render_buffer.html.reserve(estimated_size);
+        
+        let ast = self.parse_optimized(markdown)?;
+        let renderer = HtmlRenderer::new().with_simd(true);
+        let html = renderer.render(&ast)?;
+        
+        // メトリクスを更新
+        {
+            let mut metrics = self.memory_metrics.lock().unwrap();
+            let stats = self.buffer_pool.get_stats_summary();
+            metrics.update_from_pool_stats(&stats);
+        }
+        
+        Ok(html)
+    }
+    
+    /// Memory-optimized AST parsing
+    pub fn parse_optimized(&self, markdown: &str) -> LMDResult<AstNode> {
+        // 基本的にはparse()と同じだが、将来的にメモリプールを使用
+        self.parser.parse(markdown)
+    }
+    
+    /// バッチ処理用の高効率変換
+    pub fn batch_convert_optimized(&self, files: &[(&str, &str)]) -> LMDResult<Vec<String>> {
+        let mut results = Vec::with_capacity(files.len());
+        
+        for (markdown, _filename) in files {
+            let result = self.to_html_optimized(markdown)?;
+            results.push(result);
+        }
+        
+        Ok(results)
+    }
+    
+    /// メモリプール統計を取得
+    pub fn get_memory_stats(&self) -> PoolStatsSummary {
+        self.buffer_pool.get_stats_summary()
+    }
+    
+    /// メモリパフォーマンスメトリクスを取得
+    pub fn get_memory_metrics(&self) -> MemoryPerformanceMetrics {
+        let metrics = self.memory_metrics.lock().unwrap();
+        metrics.clone()
+    }
+    
+    /// メモリプールをクリア（メモリを解放）
+    pub fn clear_memory_pools(&self) {
+        self.buffer_pool.clear_all();
+        ThreadLocalPool::clear();
+    }
+    
+    /// メモリ効率レポートを生成
+    pub fn generate_memory_efficiency_report(&self) -> MemoryEfficiencyReport {
+        let stats = self.get_memory_stats();
+        let metrics = self.get_memory_metrics();
+        
+        MemoryEfficiencyReport {
+            overall_hit_rate: stats.overall_hit_rate(),
+            estimated_memory_saved: stats.estimated_memory_saved(),
+            total_allocations: metrics.total_allocations,
+            pool_efficiency: metrics.memory_efficiency(),
+            recommendations: self.generate_memory_recommendations(&stats),
+        }
+    }
+    
+    /// メモリ最適化の推奨事項を生成
+    fn generate_memory_recommendations(&self, stats: &PoolStatsSummary) -> Vec<String> {
+        let mut recommendations = Vec::new();
+        
+        let hit_rate = stats.overall_hit_rate();
+        
+        if hit_rate < 0.3 {
+            recommendations.push("メモリプールサイズを増加してください。ヒット率が低すぎます。".to_string());
+        }
+        
+        if hit_rate > 0.9 {
+            recommendations.push("メモリプールが最適に動作しています。".to_string());
+        }
+        
+        if stats.estimated_memory_saved() > 1024 * 1024 {
+            recommendations.push(format!("優秀！{}MB のメモリを節約しました。", 
+                stats.estimated_memory_saved() / (1024 * 1024)));
+        }
+        
+        if stats.string_stats.pool_size == 0 {
+            recommendations.push("文字列プールが空です。プールサイズを調整してください。".to_string());
+        }
+        
+        recommendations
+    }
+}
+
+/// メモリ効率レポート
+#[derive(Debug, Clone)]
+pub struct MemoryEfficiencyReport {
+    /// 全体のヒット率
+    pub overall_hit_rate: f64,
+    
+    /// 推定メモリ節約量（バイト）
+    pub estimated_memory_saved: usize,
+    
+    /// 総割り当て数
+    pub total_allocations: usize,
+    
+    /// プール効率（0-100%）
+    pub pool_efficiency: f64,
+    
+    /// 推奨事項
+    pub recommendations: Vec<String>,
+}
+
+impl MemoryEfficiencyReport {
+    /// レポートを表示用にフォーマット
+    pub fn format_report(&self) -> String {
+        let mut report = String::new();
+        
+        report.push_str("📊 Memory Efficiency Report\n");
+        report.push_str("═══════════════════════════\n");
+        report.push_str(&format!("Overall hit rate: {:.1}%\n", self.overall_hit_rate * 100.0));
+        report.push_str(&format!("Memory saved: {:.2} MB\n", self.estimated_memory_saved as f64 / (1024.0 * 1024.0)));
+        report.push_str(&format!("Total allocations: {}\n", self.total_allocations));
+        report.push_str(&format!("Pool efficiency: {:.1}%\n", self.pool_efficiency));
+        
+        if !self.recommendations.is_empty() {
+            report.push_str("\n💡 Recommendations:\n");
+            for (i, rec) in self.recommendations.iter().enumerate() {
+                report.push_str(&format!("  {}. {}\n", i + 1, rec));
+            }
+        }
+        
+        report
+    }
+}
 }

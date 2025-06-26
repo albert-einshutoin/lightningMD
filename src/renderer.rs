@@ -1,4 +1,4 @@
-use crate::{ast::*, error::*, security};
+use crate::{ast::*, error::*, security, simd::SIMDTextProcessor};
 
 pub mod custom;
 pub mod plugins;
@@ -11,6 +11,8 @@ pub trait Renderer {
 /// HTML renderer for AST nodes
 pub struct HtmlRenderer {
     escape_html: bool,
+    simd_processor: SIMDTextProcessor,
+    use_simd: bool,
 }
 
 impl Default for HtmlRenderer {
@@ -21,12 +23,34 @@ impl Default for HtmlRenderer {
 
 impl HtmlRenderer {
     pub fn new() -> Self {
-        Self { escape_html: true }
+        Self { 
+            escape_html: true,
+            simd_processor: SIMDTextProcessor::new(),
+            use_simd: true,
+        }
     }
 
     pub fn with_html_escaping(mut self, escape: bool) -> Self {
         self.escape_html = escape;
         self
+    }
+    
+    /// SIMD最適化の有効/無効を設定
+    pub fn with_simd(mut self, use_simd: bool) -> Self {
+        self.use_simd = use_simd;
+        if !use_simd {
+            self.simd_processor = SIMDTextProcessor::with_fallback();
+        }
+        self
+    }
+    
+    /// フォールバック実装を強制使用
+    pub fn with_fallback() -> Self {
+        Self {
+            escape_html: true,
+            simd_processor: SIMDTextProcessor::with_fallback(),
+            use_simd: false,
+        }
     }
 
     fn escape_html_text(&self, text: &str) -> String {
@@ -34,16 +58,22 @@ impl HtmlRenderer {
             return text.to_string();
         }
 
-        text.chars()
-            .map(|c| match c {
-                '&' => "&amp;".to_string(),
-                '<' => "&lt;".to_string(),
-                '>' => "&gt;".to_string(),
-                '"' => "&quot;".to_string(),
-                '\'' => "&#39;".to_string(),
-                _ => c.to_string(),
-            })
-            .collect()
+        if self.use_simd {
+            // SIMD最適化版を使用
+            self.simd_processor.escape_html(text)
+        } else {
+            // フォールバック版
+            text.chars()
+                .map(|c| match c {
+                    '&' => "&amp;".to_string(),
+                    '<' => "&lt;".to_string(),
+                    '>' => "&gt;".to_string(),
+                    '"' => "&quot;".to_string(),
+                    '\'' => "&#39;".to_string(),
+                    _ => c.to_string(),
+                })
+                .collect()
+        }
     }
 
     fn escape_attr(&self, attr: &str) -> String {

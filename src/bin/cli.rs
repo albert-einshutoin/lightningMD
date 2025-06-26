@@ -1,5 +1,5 @@
 use clap::{Parser, Subcommand};
-use lightning_md::{LightningMD, HtmlRenderer, JsonRenderer, Renderer, AstNode, SandboxConfig, SecurityReport, DocumentAnalyzer, AnalysisOptions, HeadingNode, ParserOptions, HtmlToMarkdownConverter, ConversionOptions, CustomRenderer, OutputFormat, OutputFormatConfig, TemplateConfig as CustomTemplateConfig, PredefinedTemplates, RenderingResult, MdxParser, MdxOptions, JsxRuntime, ComponentNaming, MdxRenderer, MdxRenderOptions};
+use lightning_md::{LightningMD, HtmlRenderer, JsonRenderer, Renderer, AstNode, SandboxConfig, SecurityReport, DocumentAnalyzer, AnalysisOptions, HeadingNode, ParserOptions, HtmlToMarkdownConverter, ConversionOptions, CustomRenderer, OutputFormat, OutputFormatConfig, TemplateConfig as CustomTemplateConfig, PredefinedTemplates, RenderingResult, MdxParser, MdxOptions, JsxRuntime, ComponentNaming, MdxRenderer, MdxRenderOptions, SIMDTextProcessor, SIMDPerformanceStats, SIMDType, BufferPool, MemoryEfficiencyReport, MemoryPerformanceMetrics};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -115,6 +115,22 @@ enum Commands {
         /// Output format to benchmark (html or json)
         #[arg(short, long, default_value = "html")]
         format: String,
+        
+        /// Include SIMD performance comparison
+        #[arg(long)]
+        simd_comparison: bool,
+        
+        /// Force fallback implementation (disable SIMD)
+        #[arg(long)]
+        no_simd: bool,
+        
+        /// Show detailed performance stats
+        #[arg(long)]
+        detailed_stats: bool,
+        
+        /// Include memory efficiency analysis
+        #[arg(long)]
+        memory_analysis: bool,
     },
     /// Convert with maximum security (sandboxed mode)
     Secure {
@@ -847,43 +863,103 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         
-        Commands::Bench { input, iterations, format } => {
+        Commands::Bench { input, iterations, format, simd_comparison, no_simd, detailed_stats, memory_analysis } => {
             let markdown = fs::read_to_string(&input)?;
-            let lmd = LightningMD::new();
             
-            println!("Benchmarking {} iterations of {} conversion...", iterations, format);
+            println!("🚀 LightningMD Performance Benchmark");
+            println!("=====================================");
             println!("Input file: {}", input.display());
-            println!("Input size: {} bytes", markdown.len());
+            println!("Input size: {} bytes ({:.2} KB)", markdown.len(), markdown.len() as f64 / 1024.0);
+            println!("Iterations: {}", iterations);
+            println!("Format: {}", format);
             
-            let start = std::time::Instant::now();
-            
-            match format.as_str() {
-                "html" => {
-                    for _ in 0..iterations {
-                        let _result = lmd.to_html(&markdown)?;
+            if simd_comparison {
+                println!("\n🔬 SIMD vs Fallback Comparison");
+                println!("-------------------------------");
+                
+                // SIMD版ベンチマーク
+                let simd_renderer = HtmlRenderer::new().with_simd(true);
+                let fallback_renderer = HtmlRenderer::new().with_simd(false);
+                
+                println!("\n⚡ SIMD-optimized benchmark:");
+                let simd_stats = run_benchmark_with_renderer(&markdown, &simd_renderer, *iterations, &format, true)?;
+                
+                println!("\n🐌 Fallback benchmark:");
+                let fallback_stats = run_benchmark_with_renderer(&markdown, &fallback_renderer, *iterations, &format, false)?;
+                
+                // 比較結果
+                let speedup = simd_stats.throughput / fallback_stats.throughput;
+                println!("\n📊 Performance Comparison:");
+                println!("  SIMD speedup: {:.2}x faster", speedup);
+                println!("  Performance gain: {:.1}%", (speedup - 1.0) * 100.0);
+                
+                if detailed_stats {
+                    println!("\n📈 Detailed Statistics:");
+                    print_detailed_simd_stats(&simd_stats, &fallback_stats);
+                }
+            } else {
+                // 通常のベンチマーク
+                let use_simd = !no_simd;
+                let lmd = LightningMD::new();
+                
+                println!("\n⏱️  Running benchmark...");
+                if *no_simd {
+                    println!("  (SIMD disabled - using fallback implementation)");
+                }
+                
+                let start = std::time::Instant::now();
+                
+                match format.as_str() {
+                    "html" => {
+                        let renderer = if use_simd {
+                            HtmlRenderer::new().with_simd(true)
+                        } else {
+                            HtmlRenderer::new().with_simd(false)
+                        };
+                        
+                        for _ in 0..*iterations {
+                            let ast = lmd.parse(&markdown)?;
+                            let _result = renderer.render(&ast)?;
+                        }
+                    }
+                    "json" => {
+                        for _ in 0..*iterations {
+                            let _result = lmd.to_json(&markdown)?;
+                        }
+                    }
+                    "simd" => {
+                        // 純粋なSIMDテキスト処理ベンチマーク
+                        let processor = if use_simd {
+                            SIMDTextProcessor::new()
+                        } else {
+                            SIMDTextProcessor::with_fallback()
+                        };
+                        
+                        for _ in 0..*iterations {
+                            let _result = processor.escape_html(&markdown);
+                        }
+                    }
+                    _ => {
+                        eprintln!("Error: Invalid format '{}'. Use 'html', 'json', or 'simd'", format);
+                        std::process::exit(1);
                     }
                 }
-                "json" => {
-                    for _ in 0..iterations {
-                        let _result = lmd.to_json(&markdown)?;
-                    }
+                
+                let duration = start.elapsed();
+                let stats = BenchmarkStats::calculate(&markdown, *iterations, duration, use_simd);
+                
+                print_benchmark_results(&stats);
+                
+                if detailed_stats {
+                    print_detailed_stats(&stats);
                 }
-                _ => {
-                    eprintln!("Error: Invalid format '{}'. Use 'html' or 'json'", format);
-                    std::process::exit(1);
+                
+                if *memory_analysis {
+                    println!("\n🧠 Memory Efficiency Analysis:");
+                    let memory_report = lmd.generate_memory_efficiency_report();
+                    println!("{}", memory_report.format_report());
                 }
             }
-            
-            let duration = start.elapsed();
-            let avg_time = duration / iterations as u32;
-            let throughput = (markdown.len() as f64 * iterations as f64) / duration.as_secs_f64() / 1024.0 / 1024.0;
-            
-            println!();
-            println!("Results:");
-            println!("  Total time: {:?}", duration);
-            println!("  Average time per iteration: {:?}", avg_time);
-            println!("  Throughput: {:.2} MB/s", throughput);
-            println!("  Rate: {:.0} iterations/second", iterations as f64 / duration.as_secs_f64());
         }
         
         Commands::Secure { 
@@ -2228,5 +2304,181 @@ fn format_frontmatter_value(value: &serde_json::Value) -> String {
         serde_json::Value::Array(arr) => format!("[Array with {} items]", arr.len()),
         serde_json::Value::Object(obj) => format!("{{Object with {} keys}}", obj.len()),
         serde_json::Value::Null => "null".to_string(),
+    }
+}
+
+// ベンチマーク関連の構造体と関数
+
+/// ベンチマーク統計
+#[derive(Debug, Clone)]
+struct BenchmarkStats {
+    input_size: usize,
+    iterations: usize,
+    total_time: std::time::Duration,
+    avg_time: std::time::Duration,
+    throughput: f64, // MB/s
+    rate: f64,       // iterations/second
+    use_simd: bool,
+}
+
+impl BenchmarkStats {
+    fn calculate(input: &str, iterations: usize, duration: std::time::Duration, use_simd: bool) -> Self {
+        let input_size = input.len();
+        let avg_time = duration / iterations as u32;
+        let throughput = (input_size as f64 * iterations as f64) / duration.as_secs_f64() / 1024.0 / 1024.0;
+        let rate = iterations as f64 / duration.as_secs_f64();
+        
+        Self {
+            input_size,
+            iterations,
+            total_time: duration,
+            avg_time,
+            throughput,
+            rate,
+            use_simd,
+        }
+    }
+}
+
+/// レンダラーでのベンチマーク実行
+fn run_benchmark_with_renderer(
+    markdown: &str,
+    renderer: &HtmlRenderer,
+    iterations: usize,
+    format: &str,
+    use_simd: bool,
+) -> Result<BenchmarkStats, Box<dyn std::error::Error>> {
+    let lmd = LightningMD::new();
+    let start = std::time::Instant::now();
+    
+    match format {
+        "html" => {
+            for _ in 0..iterations {
+                let ast = lmd.parse(markdown)?;
+                let _result = renderer.render(&ast)?;
+            }
+        }
+        "simd" => {
+            let processor = if use_simd {
+                SIMDTextProcessor::new()
+            } else {
+                SIMDTextProcessor::with_fallback()
+            };
+            
+            for _ in 0..iterations {
+                let _result = processor.escape_html(markdown);
+            }
+        }
+        _ => {
+            return Err("Unsupported format for renderer benchmark".into());
+        }
+    }
+    
+    let duration = start.elapsed();
+    Ok(BenchmarkStats::calculate(markdown, iterations, duration, use_simd))
+}
+
+/// ベンチマーク結果の表示
+fn print_benchmark_results(stats: &BenchmarkStats) {
+    println!("\n📊 Benchmark Results:");
+    println!("══════════════════");
+    println!("  Implementation: {}", if stats.use_simd { "⚡ SIMD-optimized" } else { "🐌 Fallback" });
+    println!("  Total time: {:?}", stats.total_time);
+    println!("  Average time/iteration: {:?}", stats.avg_time);
+    println!("  Throughput: {:.2} MB/s", stats.throughput);
+    println!("  Processing rate: {:.0} iterations/second", stats.rate);
+    
+    // パフォーマンスレベルの評価
+    let performance_level = match stats.throughput {
+        t if t >= 100.0 => "🚀 Excellent",
+        t if t >= 50.0 => "⚡ Very Good", 
+        t if t >= 20.0 => "✅ Good",
+        t if t >= 10.0 => "⚠️  Fair",
+        _ => "🐌 Needs Improvement",
+    };
+    println!("  Performance level: {}", performance_level);
+}
+
+/// 詳細統計の表示
+fn print_detailed_stats(stats: &BenchmarkStats) {
+    println!("\n📈 Detailed Performance Analysis:");
+    println!("═════════════════════════════════");
+    println!("  Input characteristics:");
+    println!("    Size: {} bytes ({:.2} KB)", stats.input_size, stats.input_size as f64 / 1024.0);
+    println!("    Iterations: {}", stats.iterations);
+    
+    println!("  Timing breakdown:");
+    println!("    Total processing time: {:?}", stats.total_time);
+    println!("    Average per iteration: {:?}", stats.avg_time);
+    println!("    Microseconds per byte: {:.2}", stats.avg_time.as_micros() as f64 / stats.input_size as f64);
+    
+    println!("  Performance metrics:");
+    println!("    Throughput: {:.3} MB/s", stats.throughput);
+    println!("    Processing rate: {:.1} iterations/second", stats.rate);
+    println!("    Bytes per second: {:.0}", stats.throughput * 1024.0 * 1024.0);
+    
+    if stats.use_simd {
+        println!("  SIMD optimization: ✅ Enabled");
+        
+        // CPU情報の検出
+        #[cfg(target_arch = "x86_64")]
+        {
+            if is_x86_feature_detected!("avx2") {
+                println!("    CPU features: AVX2 ✅");
+            } else if is_x86_feature_detected!("sse2") {
+                println!("    CPU features: SSE2 ✅ (AVX2 not available)");
+            } else {
+                println!("    CPU features: Basic (no SIMD acceleration)");
+            }
+        }
+        
+        #[cfg(target_arch = "aarch64")]
+        {
+            println!("    CPU features: NEON ✅");
+        }
+    } else {
+        println!("  SIMD optimization: ❌ Disabled (using fallback)");
+    }
+}
+
+/// SIMD vs Fallback の詳細比較
+fn print_detailed_simd_stats(simd_stats: &BenchmarkStats, fallback_stats: &BenchmarkStats) {
+    let speedup = simd_stats.throughput / fallback_stats.throughput;
+    let time_improvement = (fallback_stats.avg_time.as_nanos() as f64 - simd_stats.avg_time.as_nanos() as f64) 
+        / fallback_stats.avg_time.as_nanos() as f64 * 100.0;
+    
+    println!("  Performance comparison:");
+    println!("    SIMD throughput: {:.2} MB/s", simd_stats.throughput);
+    println!("    Fallback throughput: {:.2} MB/s", fallback_stats.throughput);
+    println!("    Speed improvement: {:.2}x faster", speedup);
+    println!("    Time reduction: {:.1}%", time_improvement);
+    
+    println!("  Processing time comparison:");
+    println!("    SIMD average: {:?}", simd_stats.avg_time);
+    println!("    Fallback average: {:?}", fallback_stats.avg_time);
+    println!("    Time saved per iteration: {:?}", fallback_stats.avg_time - simd_stats.avg_time);
+    
+    println!("  Efficiency analysis:");
+    if speedup >= 2.0 {
+        println!("    🚀 Excellent SIMD optimization (>2x speedup)");
+    } else if speedup >= 1.5 {
+        println!("    ⚡ Good SIMD optimization (1.5-2x speedup)");
+    } else if speedup >= 1.2 {
+        println!("    ✅ Modest SIMD improvement (1.2-1.5x speedup)");
+    } else if speedup >= 1.1 {
+        println!("    ⚠️  Minimal SIMD benefit (1.1-1.2x speedup)");
+    } else {
+        println!("    ❌ No significant SIMD benefit (<1.1x speedup)");
+    }
+    
+    // 推奨事項
+    println!("  Recommendations:");
+    if speedup < 1.5 {
+        println!("    • Consider input size - SIMD benefits increase with larger texts");
+        println!("    • Check if CPU supports modern SIMD instructions");
+        println!("    • Profile with larger documents for better optimization");
+    } else {
+        println!("    • SIMD optimization is working well for this workload");
+        println!("    • Consider enabling SIMD by default for similar tasks");
     }
 }

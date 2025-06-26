@@ -6,13 +6,25 @@
 
 use crate::{LMDResult, LMDError};
 use rayon::prelude::*;
-use std::sync::{Arc, Mutex, atomic::{AtomicUsize, AtomicBool, Ordering}};
+use std::sync::{Arc, Mutex, atomic::{AtomicUsize, AtomicBool, AtomicU64, Ordering}};
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
-use std::collections::VecDeque;
+use std::collections::{VecDeque, HashMap};
+use std::pin::Pin;
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+use crossbeam_queue::{ArrayQueue, SegQueue};
+use crossbeam_utils::CachePadded;
+use parking_lot::{RwLock, Mutex as ParkingMutex};
+use tokio::sync::{Semaphore, Notify};
+use tokio::time::sleep;
+use futures::stream::{Stream, StreamExt};
+use futures::sink::SinkExt;
+use num_cpus;
+use libc;
 
-/// work-stealing並列プロセッサー
+/// Enhanced work-stealing parallel processor with linear scaling optimization
 pub struct WorkStealingProcessor {
     /// ワーカー数
     worker_count: usize,
@@ -20,14 +32,29 @@ pub struct WorkStealingProcessor {
     /// チャンクサイズ最適化器
     chunk_optimizer: ChunkSizeOptimizer,
     
-    /// 負荷分散器
-    load_balancer: LoadBalancer,
+    /// 負荷分散器 (enhanced)
+    load_balancer: EnhancedLoadBalancer,
     
     /// パフォーマンス統計
-    stats: Arc<Mutex<ParallelStats>>,
+    stats: Arc<RwLock<ParallelStats>>,
     
     /// 実行中フラグ
     active: Arc<AtomicBool>,
+    
+    /// NUMA topology manager
+    numa_manager: Arc<NumaTopologyManager>,
+    
+    /// Lock-free task scheduler
+    task_scheduler: Arc<LockFreeScheduler>,
+    
+    /// Thread affinity manager
+    affinity_manager: Arc<ThreadAffinityManager>,
+    
+    /// Async runtime handle
+    async_runtime: Option<tokio::runtime::Handle>,
+    
+    /// Performance monitor
+    performance_monitor: Arc<PerformanceMonitor>,
 }
 
 /// チャンクサイズ最適化器
@@ -54,19 +81,28 @@ struct ChunkPerformance {
     timestamp: Instant,
 }
 
-/// 負荷分散器
-pub struct LoadBalancer {
-    /// ワーカー負荷情報
-    worker_loads: Vec<Arc<AtomicUsize>>,
+/// Enhanced load balancer with lock-free optimizations
+pub struct EnhancedLoadBalancer {
+    /// Lock-free worker load counters with cache padding
+    worker_loads: Vec<CachePadded<AtomicUsize>>,
     
-    /// タスクキュー
-    task_queues: Vec<Arc<Mutex<VecDeque<ProcessingTask>>>>,
+    /// Lock-free task queues using crossbeam
+    task_queues: Vec<Arc<SegQueue<ProcessingTask>>>,
+    
+    /// Global task queue for work distribution
+    global_queue: Arc<SegQueue<ProcessingTask>>,
     
     /// steal試行統計
-    steal_attempts: Arc<AtomicUsize>,
+    steal_attempts: CachePadded<AtomicUsize>,
     
     /// steal成功統計
-    steal_successes: Arc<AtomicUsize>,
+    steal_successes: CachePadded<AtomicUsize>,
+    
+    /// Random state for work stealing
+    random_state: Vec<CachePadded<AtomicU64>>,
+    
+    /// Load balancing strategy
+    strategy: LoadBalancingStrategy,
 }
 
 /// 処理タスク
@@ -144,7 +180,7 @@ pub struct WorkerStats {
     pub steals_successful: usize,
 }
 
-/// steal統計
+/// Enhanced steal statistics with detailed metrics
 #[derive(Debug, Clone, Default)]
 pub struct StealStats {
     /// 総steal試行回数
@@ -158,6 +194,18 @@ pub struct StealStats {
     
     /// 平均steal時間
     pub average_steal_time: Duration,
+    
+    /// Local queue hits
+    pub local_queue_hits: usize,
+    
+    /// Global queue hits
+    pub global_queue_hits: usize,
+    
+    /// Contention events
+    pub contention_count: usize,
+    
+    /// Cache miss rate
+    pub cache_miss_rate: f64,
 }
 
 /// 並列処理結果
@@ -218,16 +266,28 @@ pub struct EfficiencyMetrics {
 }
 
 impl WorkStealingProcessor {
-    /// 新しいwork-stealingプロセッサーを作成
+    /// Create a new enhanced work-stealing processor with linear scaling optimization
     pub fn new() -> Self {
         let worker_count = rayon::current_num_threads();
+        let numa_manager = Arc::new(NumaTopologyManager::new());
+        let task_scheduler = Arc::new(LockFreeScheduler::new(worker_count));
+        let affinity_manager = Arc::new(ThreadAffinityManager::new(worker_count));
+        let performance_monitor = Arc::new(PerformanceMonitor::new());
+        
+        // Try to get async runtime handle, but don't require it
+        let async_runtime = tokio::runtime::Handle::try_current().ok();
         
         Self {
             worker_count,
             chunk_optimizer: ChunkSizeOptimizer::new(),
-            load_balancer: LoadBalancer::new(worker_count),
-            stats: Arc::new(Mutex::new(ParallelStats::default())),
+            load_balancer: EnhancedLoadBalancer::new(worker_count),
+            stats: Arc::new(RwLock::new(ParallelStats::default())),
             active: Arc::new(AtomicBool::new(false)),
+            numa_manager,
+            task_scheduler,
+            affinity_manager,
+            async_runtime,
+            performance_monitor,
         }
     }
     

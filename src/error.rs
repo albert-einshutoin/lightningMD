@@ -28,6 +28,9 @@ pub enum LMDError {
     #[error("Configuration error: {message}")]
     ConfigError { message: String },
 
+    #[error("Processing error: {message}")]
+    ProcessingError { message: String },
+
     #[error("Format error: {0}")]
     FormatError(#[from] std::fmt::Error),
 }
@@ -56,6 +59,12 @@ impl LMDError {
 
     pub fn config_error(message: impl Into<String>) -> Self {
         Self::ConfigError {
+            message: message.into(),
+        }
+    }
+
+    pub fn processing_error(message: impl Into<String>) -> Self {
+        Self::ProcessingError {
             message: message.into(),
         }
     }

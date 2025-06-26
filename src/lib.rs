@@ -30,6 +30,8 @@ pub mod memory_advanced;
 pub mod streaming_advanced;
 pub mod memory_pools_specialized;
 pub mod parallel;
+pub mod parallel_async;
+pub mod parallel_distributed;
 pub mod commonmark_compliance;
 pub mod plugin_sdk;
 
@@ -59,6 +61,8 @@ pub use memory_advanced::{AdvancedMemoryManager, MemoryConfig, AstNodeType, Stri
 pub use streaming_advanced::{AdvancedStreamingProcessor, StreamingConfig, StreamingResult, ProgressInfo, CacheOptimizedChunkProcessor, CacheConfig};
 pub use memory_pools_specialized::{SpecializedPoolManager, NumaConfig, get_thread_pool_manager, ComprehensivePoolStats, BufferType};
 pub use parallel::{WorkStealingProcessor, ProcessingTask, TaskPriority, ParallelStats, ParallelProcessingResult, EfficiencyMetrics, parallel_process_files, parallel_batch_process};
+pub use parallel_async::{AsyncParallelProcessor, AsyncTask, AsyncMetrics, AsyncProcessingResult, StreamingProcessor, async_batch_process, async_process_files};
+pub use parallel_distributed::{DistributedProcessor, DistributedTask, DistributedConfig, WorkerNode, NodeCapabilities, TaskType, TaskPriority, create_distributed_task, create_worker_node};
 pub use commonmark_compliance::{ComplianceChecker, ComplianceLevel, ComplianceReport, ComplianceTestResult, validate_commonmark_compliance};
 pub use plugin_sdk::{LightningPlugin, AstProcessorPlugin, TextProcessorPlugin, HtmlProcessorPlugin, PluginRegistry, PluginMetadata, PluginConfig, PluginContext, PluginData, PluginHook, PluginPriority, PluginError, PluginRegistryReport};
 

@@ -29,6 +29,7 @@ clap = { version = "4.0", features = ["derive"] }
 rayon = { version = "1.8", optional = true }
 regex = "1.10"
 num_cpus = "1.16"
+fastrand = "2.0"
 
 # WASM dependencies
 wasm-bindgen = { version = "0.2", optional = true }

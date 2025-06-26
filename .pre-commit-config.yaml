@@ -1,0 +1,143 @@
+# LightningMD Pre-commit Security Configuration
+# This configuration ensures comprehensive security checks before code commits
+
+repos:
+  # Rust-specific hooks
+  - repo: local
+    hooks:
+      - id: cargo-check
+        name: Cargo Check
+        entry: cargo check --all-targets --all-features
+        language: system
+        files: \.rs$
+        pass_filenames: false
+        
+      - id: cargo-clippy
+        name: Cargo Clippy Security Lints
+        entry: bash -c 'cargo clippy --all-targets --all-features -- -D clippy::all -D clippy::pedantic -D clippy::nursery -D clippy::suspicious -W clippy::panic -W clippy::unwrap_used -W clippy::expect_used'
+        language: system
+        files: \.rs$
+        pass_filenames: false
+        
+      - id: cargo-fmt
+        name: Cargo Format
+        entry: cargo fmt --all --
+        language: system
+        files: \.rs$
+        pass_filenames: false
+        
+      - id: cargo-audit
+        name: Cargo Security Audit
+        entry: bash -c 'if command -v cargo-audit >/dev/null 2>&1; then cargo audit; else echo "cargo-audit not installed, skipping"; fi'
+        language: system
+        files: Cargo\.(toml|lock)$
+        pass_filenames: false
+
+  # Security-specific hooks
+  - repo: local
+    hooks:
+      - id: security-scan
+        name: Security Vulnerability Scan
+        entry: ./scripts/security-scan.sh
+        language: system
+        files: \.rs$
+        pass_filenames: false
+        
+      - id: secret-scan
+        name: Secret Detection
+        entry: ./scripts/check-secrets.sh --scan-staged --fail-on-secrets
+        language: system
+        files: \.(rs|toml|yaml|yml|json|sh|py|js|ts|md)$
+        pass_filenames: false
+        
+      - id: dependency-audit
+        name: Dependency Security Audit
+        entry: ./scripts/audit-dependencies.sh --fail-on-warnings
+        language: system
+        files: Cargo\.(toml|lock)$
+        pass_filenames: false
+
+  # General security hooks
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.5.0
+    hooks:
+      - id: check-added-large-files
+        args: ['--maxkb=1000']
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: mixed-line-ending
+      - id: detect-private-key
+      - id: check-case-conflict
+      - id: check-symlinks
+      - id: check-executables-have-shebangs
+
+  # Security-focused linting
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.4.0
+    hooks:
+      - id: detect-secrets
+        args: ['--baseline', '.secrets.baseline']
+        exclude: \.lock$
+
+  # YAML security linting
+  - repo: https://github.com/adrienverge/yamllint.git
+    rev: v1.33.0
+    hooks:
+      - id: yamllint
+        args: [-c=.yamllint.yml]
+
+  # Custom security validation hooks
+  - repo: local
+    hooks:
+      - id: validate-security-headers
+        name: Validate Security Headers
+        entry: python3 scripts/validate-security-headers.py
+        language: system
+        files: \.(rs|html|js)$
+        pass_filenames: false
+        
+      - id: check-insecure-patterns
+        name: Check for Insecure Patterns
+        entry: bash -c 'rg -i --type rust "(unsafe|transmute|from_raw|uninitialized|mem::zeroed)" src/ && exit 1 || exit 0'
+        language: system
+        files: \.rs$
+        pass_filenames: false
+        
+      - id: validate-csp
+        name: Validate Content Security Policy
+        entry: python3 scripts/validate-csp.py
+        language: system
+        files: \.(rs|html|js)$
+        pass_filenames: false
+
+  # Documentation security
+  - repo: local
+    hooks:
+      - id: check-security-docs
+        name: Check Security Documentation
+        entry: bash -c 'if [ ! -f docs/security/README.md ]; then echo "Security documentation missing"; exit 1; fi'
+        language: system
+        files: ^docs/
+        pass_filenames: false
+
+# Global configuration
+default_stages: [commit]
+fail_fast: false
+minimum_pre_commit_version: 3.0.0
+
+# CI configuration
+ci:
+    autofix_commit_msg: |
+        [pre-commit.ci] auto fixes from pre-commit hooks
+
+        for more information, see https://pre-commit.ci
+    autofix_prs: true
+    autoupdate_branch: ''
+    autoupdate_commit_msg: '[pre-commit.ci] pre-commit autoupdate'
+    autoupdate_schedule: weekly
+    skip: []
+    submodules: false

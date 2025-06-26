@@ -1,0 +1,84 @@
+# YAML Lint Configuration for Security
+# Ensures YAML files follow security best practices
+
+extends: default
+
+rules:
+  # Security-focused rules
+  braces:
+    max-spaces-inside: 1
+    level: error
+  brackets:
+    max-spaces-inside: 1
+    level: error
+  colons:
+    max-spaces-before: 0
+    max-spaces-after: 1
+    level: error
+  commas:
+    max-spaces-before: 0
+    max-spaces-after: 1
+    level: error
+  comments:
+    min-spaces-from-content: 2
+    level: warning
+  comments-indentation:
+    level: warning
+  document-end:
+    present: false
+    level: warning
+  document-start:
+    present: true
+    level: warning
+  empty-lines:
+    max: 2
+    max-start: 0
+    max-end: 1
+    level: warning
+  empty-values:
+    forbid-in-block-mappings: true
+    forbid-in-flow-mappings: true
+    level: error
+  float-values:
+    require-numeral-before-decimal: true
+    level: error
+  hyphens:
+    max-spaces-after: 1
+    level: error
+  indentation:
+    spaces: 2
+    indent-sequences: true
+    check-multi-line-strings: false
+    level: error
+  key-duplicates:
+    level: error
+  key-ordering:
+    level: warning
+  line-length:
+    max: 120
+    allow-non-breakable-words: true
+    allow-non-breakable-inline-mappings: true
+    level: warning
+  new-line-at-end-of-file:
+    level: error
+  octal-values:
+    forbid-implicit-octal: true
+    forbid-explicit-octal: true
+    level: error
+  quoted-strings:
+    quote-type: double
+    required: only-when-needed
+    level: warning
+  trailing-spaces:
+    level: error
+  truthy:
+    allowed-values: [true, false]
+    check-keys: true
+    level: error
+
+# Ignore patterns for generated or external files
+ignore: |
+  target/
+  .git/
+  node_modules/
+  *.lock

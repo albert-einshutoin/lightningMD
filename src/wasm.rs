@@ -2,7 +2,7 @@
 use wasm_bindgen::prelude::*;
 
 #[cfg(feature = "wasm")]
-use crate::{LightningMD, HtmlRenderer, JsonRenderer, Renderer};
+use crate::{LightningMD, HtmlRenderer, JsonRenderer, Renderer, ParserOptions, SecurityMode, SandboxConfig, SecurityReport, DocumentAnalyzer, AnalysisOptions, HtmlToMarkdownConverter, ConversionOptions, WysiwygEditor, CustomRenderer, OutputFormatConfig, PredefinedTemplates};
 
 #[cfg(feature = "wasm")]
 #[wasm_bindgen(start)]
@@ -26,6 +26,93 @@ impl WasmLightningMD {
         WasmLightningMD {
             inner: LightningMD::new(),
         }
+    }
+    
+    /// Create instance with custom options from JavaScript object
+    #[wasm_bindgen(js_name = "withOptions")]
+    pub fn with_options(options: JsValue) -> Result<WasmLightningMD, JsValue> {
+        let options: ParserOptions = serde_wasm_bindgen::from_value(options)
+            .map_err(|e| JsValue::from_str(&format!("Invalid options: {}", e)))?;
+        
+        Ok(WasmLightningMD {
+            inner: LightningMD::with_options(options),
+        })
+    }
+    
+    /// Create blog preset instance
+    #[wasm_bindgen(js_name = "blog")]
+    pub fn blog() -> WasmLightningMD {
+        WasmLightningMD {
+            inner: LightningMD::blog(),
+        }
+    }
+    
+    /// Create documentation preset instance
+    #[wasm_bindgen(js_name = "docs")]
+    pub fn docs() -> WasmLightningMD {
+        WasmLightningMD {
+            inner: LightningMD::docs(),
+        }
+    }
+    
+    /// Create GitHub preset instance
+    #[wasm_bindgen(js_name = "github")]
+    pub fn github() -> WasmLightningMD {
+        WasmLightningMD {
+            inner: LightningMD::github(),
+        }
+    }
+    
+    /// Update options
+    #[wasm_bindgen(js_name = "setOptions")]
+    pub fn set_options(&mut self, options: JsValue) -> Result<(), JsValue> {
+        let options: ParserOptions = serde_wasm_bindgen::from_value(options)
+            .map_err(|e| JsValue::from_str(&format!("Invalid options: {}", e)))?;
+        
+        self.inner.set_options(options);
+        Ok(())
+    }
+    
+    /// Get current options as JavaScript object
+    #[wasm_bindgen(js_name = "getOptions")]
+    pub fn get_options(&self) -> Result<JsValue, JsValue> {
+        serde_wasm_bindgen::to_value(self.inner.options())
+            .map_err(|e| JsValue::from_str(&format!("Serialization error: {}", e)))
+    }
+    
+    /// Convert Markdown to HTML with security analysis
+    #[wasm_bindgen(js_name = "toHtmlSecure")]
+    pub fn to_html_secure(&self, markdown: &str) -> Result<JsValue, JsValue> {
+        let (html, report) = self.inner
+            .to_html_secure(markdown)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        let result = serde_json::json!({
+            "html": html,
+            "securityReport": report
+        });
+        
+        serde_wasm_bindgen::to_value(&result)
+            .map_err(|e| JsValue::from_str(&format!("Serialization error: {}", e)))
+    }
+    
+    /// Convert with custom sandbox configuration
+    #[wasm_bindgen(js_name = "toHtmlWithSandbox")]
+    pub fn to_html_with_sandbox(&self, markdown: &str, sandbox_config: JsValue) -> Result<JsValue, JsValue> {
+        let config: SandboxConfig = serde_wasm_bindgen::from_value(sandbox_config)
+            .map_err(|e| JsValue::from_str(&format!("Invalid sandbox config: {}", e)))?;
+        
+        let (html, report) = self.inner
+            .to_html_with_sandbox(markdown, config)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        let result = serde_json::json!({
+            "html": html,
+            "securityReport": report
+        });
+        
+        serde_wasm_bindgen::to_value(&result)
+            .map_err(|e| JsValue::from_str(&format!("Serialization error: {}", e)))
     }
 
     /// Convert Markdown to HTML
@@ -55,6 +142,138 @@ impl WasmLightningMD {
         renderer
             .render(&ast)
             .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+    
+    /// Perform comprehensive document analysis
+    #[wasm_bindgen(js_name = "analyzeDocument")]
+    pub fn analyze_document(&self, markdown: &str) -> Result<JsValue, JsValue> {
+        let analysis = self.inner
+            .analyze_document(markdown)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        serde_wasm_bindgen::to_value(&analysis)
+            .map_err(|e| JsValue::from_str(&format!("Serialization error: {}", e)))
+    }
+    
+    /// Perform document analysis with custom options
+    #[wasm_bindgen(js_name = "analyzeDocumentWithOptions")]
+    pub fn analyze_document_with_options(&self, markdown: &str, options: JsValue) -> Result<JsValue, JsValue> {
+        let analysis_options: AnalysisOptions = serde_wasm_bindgen::from_value(options)
+            .map_err(|e| JsValue::from_str(&format!("Invalid analysis options: {}", e)))?;
+        
+        let analysis = self.inner
+            .analyze_document_with_options(markdown, analysis_options)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        serde_wasm_bindgen::to_value(&analysis)
+            .map_err(|e| JsValue::from_str(&format!("Serialization error: {}", e)))
+    }
+    
+    /// Convert HTML back to Markdown
+    #[wasm_bindgen(js_name = "htmlToMarkdown")]
+    pub fn html_to_markdown(&self, html: &str) -> Result<String, JsValue> {
+        self.inner
+            .html_to_markdown(html)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+    
+    /// Convert HTML to Markdown with custom options
+    #[wasm_bindgen(js_name = "htmlToMarkdownWithOptions")]
+    pub fn html_to_markdown_with_options(&self, html: &str, options: JsValue) -> Result<String, JsValue> {
+        let conversion_options: ConversionOptions = serde_wasm_bindgen::from_value(options)
+            .map_err(|e| JsValue::from_str(&format!("Invalid conversion options: {}", e)))?;
+        
+        self.inner
+            .html_to_markdown_with_options(html, conversion_options)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+    
+    /// Create a new editing session
+    #[wasm_bindgen(js_name = "createEditingSession")]
+    pub fn create_editing_session(&self, markdown: &str) -> Result<JsValue, JsValue> {
+        let session = self.inner
+            .create_editing_session(markdown.to_string())
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        serde_wasm_bindgen::to_value(&session)
+            .map_err(|e| JsValue::from_str(&format!("Serialization error: {}", e)))
+    }
+    
+    /// Render with custom format configuration
+    #[wasm_bindgen(js_name = "renderCustom")]
+    pub fn render_custom(&self, markdown: &str, format_config: JsValue) -> Result<JsValue, JsValue> {
+        let config: OutputFormatConfig = serde_wasm_bindgen::from_value(format_config)
+            .map_err(|e| JsValue::from_str(&format!("Invalid format config: {}", e)))?;
+        
+        let ast = self.inner
+            .parse(markdown)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        let mut renderer = CustomRenderer::new(config);
+        renderer.load_templates()
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        let result = renderer.render_with_format(&ast)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        serde_wasm_bindgen::to_value(&result)
+            .map_err(|e| JsValue::from_str(&format!("Serialization error: {}", e)))
+    }
+    
+    /// Render with predefined blog template
+    #[wasm_bindgen(js_name = "renderBlog")]
+    pub fn render_blog(&self, markdown: &str, template_vars: JsValue) -> Result<String, JsValue> {
+        let vars: std::collections::HashMap<String, crate::renderer::custom::TemplateValue> = 
+            serde_wasm_bindgen::from_value(template_vars)
+                .map_err(|e| JsValue::from_str(&format!("Invalid template variables: {}", e)))?;
+        
+        let ast = self.inner
+            .parse(markdown)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        let config = PredefinedTemplates::blog();
+        let mut renderer = CustomRenderer::new(config);
+        
+        // Set template variables
+        for (key, value) in vars {
+            renderer = renderer.set_global(key, value);
+        }
+        
+        renderer.load_templates()
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        let result = renderer.render_with_format(&ast)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        Ok(result.content)
+    }
+    
+    /// Render with predefined documentation template
+    #[wasm_bindgen(js_name = "renderDocs")]
+    pub fn render_docs(&self, markdown: &str, template_vars: JsValue) -> Result<String, JsValue> {
+        let vars: std::collections::HashMap<String, crate::renderer::custom::TemplateValue> = 
+            serde_wasm_bindgen::from_value(template_vars)
+                .map_err(|e| JsValue::from_str(&format!("Invalid template variables: {}", e)))?;
+        
+        let ast = self.inner
+            .parse(markdown)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        let config = PredefinedTemplates::documentation();
+        let mut renderer = CustomRenderer::new(config);
+        
+        // Set template variables
+        for (key, value) in vars {
+            renderer = renderer.set_global(key, value);
+        }
+        
+        renderer.load_templates()
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        let result = renderer.render_with_format(&ast)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        
+        Ok(result.content)
     }
 }
 

@@ -1,5 +1,8 @@
 use crate::{ast::*, error::*, security};
 
+pub mod custom;
+pub mod plugins;
+
 /// Trait for rendering AST nodes to different output formats
 pub trait Renderer {
     fn render(&self, node: &AstNode) -> LMDResult<String>;

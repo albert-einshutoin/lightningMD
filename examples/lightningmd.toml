@@ -1,0 +1,64 @@
+# LightningMD Configuration File
+# This file contains settings for the LightningMD CLI tool
+
+[parser]
+# Parser options
+tables = true
+footnotes = true
+strikethrough = true
+tasklists = true
+smart_punctuation = true
+html = true
+security_mode = "safe"
+autolink = true
+emoji = true
+mentions = true
+issue_references = false
+math = false
+highlight = true
+linkify = true
+
+[output]
+# Output settings
+extension = "html"
+preserve_structure = true
+force = false
+template_path = "examples/template.html"
+
+[output.template_vars]
+# Template variables
+author = "Your Name"
+site_name = "My Documentation"
+description = "Generated with LightningMD"
+
+[template]
+# Template configuration
+default_template = "examples/template.html"
+include_css = true
+include_js = false
+
+[template.variables]
+# Default template variables
+theme = "light"
+lang = "en"
+
+[watch]
+# Watch mode settings
+ignore_patterns = [
+    "node_modules/**",
+    ".git/**",
+    "target/**",
+    "*.tmp",
+    ".*"
+]
+initial_build = true
+debounce_ms = 500
+live_reload = false
+
+[batch]
+# Batch processing settings
+max_jobs = 4
+show_progress = true
+continue_on_error = false
+input_patterns = ["**/*.md"]
+exclude_patterns = ["node_modules/**/*.md", "target/**/*.md"]

@@ -1,6 +1,9 @@
 /// Security utilities for preventing XSS and other vulnerabilities
 use crate::error::*;
 
+pub mod sandbox;
+pub use sandbox::{Sandbox, SandboxConfig, SecurityViolation, SecurityReport, ViolationType, ResourceLimits};
+
 /// List of potentially dangerous URL schemes that should be blocked
 const DANGEROUS_SCHEMES: &[&str] = &[
     "javascript:",

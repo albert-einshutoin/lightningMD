@@ -25,10 +25,12 @@ serde_json = "1.0"
 thiserror = "1.0"
 clap = { version = "4.0", features = ["derive"] }
 rayon = { version = "1.8", optional = true }
+regex = "1.10"
 
 # WASM dependencies
 wasm-bindgen = { version = "0.2", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
+serde-wasm-bindgen = { version = "0.6", optional = true }
 js-sys = { version = "0.3", optional = true }
 web-sys = { version = "0.3", optional = true }
 
@@ -41,7 +43,7 @@ tempfile = "3.0"
 default = ["html", "json", "parallel"]
 html = []
 json = []
-wasm = ["wasm-bindgen", "wasm-bindgen-futures", "js-sys", "web-sys"]
+wasm = ["wasm-bindgen", "wasm-bindgen-futures", "serde-wasm-bindgen", "js-sys", "web-sys"]
 parallel = ["rayon"]
 
 [[bench]]

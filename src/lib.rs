@@ -15,6 +15,11 @@ pub mod streaming;
 pub mod optimized_renderer;
 pub mod plugin_optimized;
 pub mod security;
+pub mod config;
+pub mod sanitizer;
+pub mod plugins;
+pub mod analysis;
+pub mod editor;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;
@@ -22,15 +27,24 @@ pub mod wasm;
 pub use ast::{AstNode, NodeType};
 pub use error::{LMDError, LMDResult};
 pub use parser::Parser;
-pub use renderer::{HtmlRenderer, JsonRenderer, Renderer};
+pub use renderer::{HtmlRenderer, JsonRenderer, Renderer, custom::{CustomRenderer, OutputFormat, OutputFormatConfig, TemplateConfig, PredefinedTemplates, RenderingResult}};
 pub use streaming::StreamingRenderer;
 pub use optimized_renderer::OptimizedHtmlRenderer;
 pub use plugin_optimized::{OptimizedPluginManager, StreamingPluginManager, StreamingPlugin};
+pub use config::{ParserOptions, SecurityConfig, SecurityMode};
+pub use sanitizer::{HtmlSanitizer, escape_html, escape_attribute};
+pub use plugins::{GfmPluginManager, AutoLinkPlugin, EmojiPlugin, MentionPlugin, SyntaxHighlightPlugin};
+pub use security::{Sandbox, SandboxConfig, SecurityReport, SecurityViolation};
+pub use analysis::{DocumentAnalyzer, DocumentAnalysis, AnalysisOptions, DocumentMetrics, DocumentStructure, ExtractedContent, DocumentInsights};
+pub use editor::{HtmlToMarkdownConverter, ConversionOptions, WysiwygEditor, EditingSession, SyncManager, DiffDetector, ContentMerger};
 
 /// Main entry point for Markdown processing
 pub struct LightningMD {
     parser: Parser,
     streaming_renderer: StreamingRenderer,
+    options: ParserOptions,
+    security_config: SecurityConfig,
+    gfm_manager: Option<GfmPluginManager>,
 }
 
 impl Default for LightningMD {
@@ -42,10 +56,179 @@ impl Default for LightningMD {
 impl LightningMD {
     /// Create a new LightningMD instance with default configuration
     pub fn new() -> Self {
+        let options = ParserOptions::default();
+        let security_config = SecurityConfig::default();
+        let parser = Parser::with_options(options.to_pulldown_options());
+        
         Self {
-            parser: Parser::new(),
+            parser,
             streaming_renderer: StreamingRenderer::new(),
+            options,
+            security_config,
+            gfm_manager: None,
         }
+    }
+    
+    /// Create a new LightningMD instance with custom options
+    pub fn with_options(options: ParserOptions) -> Self {
+        let security_config = match options.security_mode {
+            SecurityMode::Strict => SecurityConfig::strict(),
+            SecurityMode::Safe => SecurityConfig::default(),
+            SecurityMode::Trusted => SecurityConfig::trusted(),
+            SecurityMode::Unsafe => SecurityConfig::unsafe_mode(),
+        };
+        
+        let parser = Parser::with_options(options.to_pulldown_options());
+        
+        // Create GFM plugin manager if any GFM features are enabled
+        let gfm_manager = if options.autolink || options.emoji || options.mentions || options.issue_references || options.highlight {
+            let mut manager = GfmPluginManager::new();
+            
+            if options.autolink {
+                manager = manager.with_autolink();
+            }
+            if options.emoji {
+                manager = manager.with_emoji();
+            }
+            if options.mentions || options.issue_references {
+                manager = manager.with_mentions(None); // Use default GitHub URL
+            }
+            if options.highlight {
+                manager = manager.with_syntax_highlight();
+            }
+            
+            Some(manager)
+        } else {
+            None
+        };
+        
+        Self {
+            parser,
+            streaming_renderer: StreamingRenderer::new(),
+            options,
+            security_config,
+            gfm_manager,
+        }
+    }
+    
+    /// Create instance with blog preset
+    pub fn blog() -> Self {
+        Self::with_options(ParserOptions::blog())
+    }
+    
+    /// Create instance with documentation preset
+    pub fn docs() -> Self {
+        Self::with_options(ParserOptions::docs())
+    }
+    
+    /// Create instance with GitHub preset
+    pub fn github() -> Self {
+        Self::with_options(ParserOptions::github())
+    }
+    
+    /// Update parser options
+    pub fn set_options(&mut self, options: ParserOptions) {
+        self.options = options.clone();
+        self.parser = Parser::with_options(options.to_pulldown_options());
+        
+        // Update security config to match new mode
+        self.security_config = match options.security_mode {
+            SecurityMode::Strict => SecurityConfig::strict(),
+            SecurityMode::Safe => SecurityConfig::default(),
+            SecurityMode::Trusted => SecurityConfig::trusted(),
+            SecurityMode::Unsafe => SecurityConfig::unsafe_mode(),
+        };
+        
+        // Update GFM plugin manager
+        self.gfm_manager = if options.autolink || options.emoji || options.mentions || options.issue_references || options.highlight {
+            let mut manager = GfmPluginManager::new();
+            
+            if options.autolink {
+                manager = manager.with_autolink();
+            }
+            if options.emoji {
+                manager = manager.with_emoji();
+            }
+            if options.mentions || options.issue_references {
+                manager = manager.with_mentions(None);
+            }
+            if options.highlight {
+                manager = manager.with_syntax_highlight();
+            }
+            
+            Some(manager)
+        } else {
+            None
+        };
+    }
+    
+    /// Get current options
+    pub fn options(&self) -> &ParserOptions {
+        &self.options
+    }
+    
+    /// Get current security config
+    pub fn security_config(&self) -> &SecurityConfig {
+        &self.security_config
+    }
+    
+    /// Convert Markdown to HTML with sandboxed security
+    pub fn to_html_secure(&self, markdown: &str) -> LMDResult<(String, SecurityReport)> {
+        let mut ast = self.parse(markdown)?;
+        
+        // Create sandbox based on security mode
+        let sandbox_config = match self.options.security_mode {
+            SecurityMode::Strict => SandboxConfig::strict(),
+            SecurityMode::Safe => SandboxConfig::safe(),
+            SecurityMode::Trusted => SandboxConfig::trusted(),
+            SecurityMode::Unsafe => return Ok((self.to_html(markdown)?, SecurityReport {
+                total_violations: 0,
+                violations_by_type: std::collections::HashMap::new(),
+                blocked_urls: Vec::new(),
+                blocked_patterns: Vec::new(),
+                recommendations: Vec::new(),
+            })),
+        };
+        
+        let mut sandbox = Sandbox::new(sandbox_config);
+        
+        // Process AST through sandbox
+        sandbox.process_ast(&mut ast, 0)?;
+        
+        // Apply GFM plugins if enabled
+        if let Some(ref gfm_manager) = self.gfm_manager {
+            gfm_manager.process_ast(&mut ast)?;
+        }
+        
+        // Render to HTML
+        let renderer = HtmlRenderer::new();
+        let html = renderer.render(&ast)?;
+        
+        // Generate security report
+        let report = sandbox.create_report();
+        
+        Ok((html, report))
+    }
+    
+    /// Process with custom sandbox configuration
+    pub fn to_html_with_sandbox(&self, markdown: &str, sandbox_config: SandboxConfig) -> LMDResult<(String, SecurityReport)> {
+        let mut ast = self.parse(markdown)?;
+        let mut sandbox = Sandbox::new(sandbox_config);
+        
+        // Process through sandbox
+        sandbox.process_ast(&mut ast, 0)?;
+        
+        // Apply plugins
+        if let Some(ref gfm_manager) = self.gfm_manager {
+            gfm_manager.process_ast(&mut ast)?;
+        }
+        
+        // Render
+        let renderer = HtmlRenderer::new();
+        let html = renderer.render(&ast)?;
+        let report = sandbox.create_report();
+        
+        Ok((html, report))
     }
 
     /// Parse Markdown text into AST
@@ -62,9 +245,46 @@ impl LightningMD {
 
     /// Convert Markdown to HTML via AST (slower but supports plugins)
     pub fn to_html_with_ast(&self, markdown: &str) -> LMDResult<String> {
-        let ast = self.parse(markdown)?;
+        let mut ast = self.parse(markdown)?;
+        
+        // Apply GFM plugins if enabled
+        if let Some(ref gfm_manager) = self.gfm_manager {
+            gfm_manager.process_ast(&mut ast)?;
+        }
+        
+        // Apply HTML sanitization if needed
+        if self.options.html && self.options.security_mode != SecurityMode::Unsafe {
+            self.sanitize_ast(&mut ast)?;
+        }
+        
         let renderer = HtmlRenderer::new();
         renderer.render(&ast)
+    }
+    
+    /// Apply HTML sanitization to AST
+    fn sanitize_ast(&self, ast: &mut AstNode) -> LMDResult<()> {
+        let sanitizer = HtmlSanitizer::new(self.security_config.clone());
+        
+        match ast {
+            AstNode::HtmlBlock { content } | AstNode::HtmlInline { content } => {
+                *content = sanitizer.sanitize(content)?;
+            }
+            AstNode::Link { url, .. } => {
+                if !self.security_config.is_safe_url(url) {
+                    *url = "#".to_string(); // Neutralize dangerous URLs
+                }
+            }
+            _ => {
+                // Recursively process children
+                if let Some(children) = ast.children_mut() {
+                    for child in children {
+                        self.sanitize_ast(child)?;
+                    }
+                }
+            }
+        }
+        
+        Ok(())
     }
 
     /// Convert Markdown to JSON AST
@@ -72,5 +292,55 @@ impl LightningMD {
         let ast = self.parse(markdown)?;
         let renderer = JsonRenderer::new();
         renderer.render(&ast)
+    }
+    
+    /// Perform comprehensive document analysis
+    pub fn analyze_document(&self, markdown: &str) -> LMDResult<DocumentAnalysis> {
+        let ast = self.parse(markdown)?;
+        let analyzer = DocumentAnalyzer::new();
+        analyzer.analyze(&ast, markdown)
+    }
+    
+    /// Perform document analysis with custom options
+    pub fn analyze_document_with_options(&self, markdown: &str, options: AnalysisOptions) -> LMDResult<DocumentAnalysis> {
+        let ast = self.parse(markdown)?;
+        let analyzer = DocumentAnalyzer::with_options(options);
+        analyzer.analyze(&ast, markdown)
+    }
+    
+    /// Convert HTML back to Markdown
+    pub fn html_to_markdown(&self, html: &str) -> LMDResult<String> {
+        let converter = HtmlToMarkdownConverter::new();
+        converter.convert(html)
+    }
+    
+    /// Convert HTML to Markdown with custom options
+    pub fn html_to_markdown_with_options(&self, html: &str, options: ConversionOptions) -> LMDResult<String> {
+        let converter = HtmlToMarkdownConverter::with_options(options);
+        converter.convert(html)
+    }
+    
+    /// Create a new WYSIWYG editing session
+    pub fn create_editing_session(&self, markdown: String) -> LMDResult<EditingSession> {
+        let html = self.to_html(&markdown)?;
+        
+        Ok(EditingSession {
+            original_markdown: markdown.clone(),
+            current_markdown: markdown,
+            current_html: html,
+            session_id: format!("session_{}", std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()),
+            markdown_cursor: None,
+            html_cursor: None,
+            change_history: Vec::new(),
+            conflict_mode: editor::ConflictResolution::AutoMerge,
+        })
+    }
+    
+    /// Create a WYSIWYG editor instance
+    pub fn create_wysiwyg_editor(&self, initial_markdown: String) -> LMDResult<WysiwygEditor> {
+        WysiwygEditor::new(initial_markdown)
     }
 }

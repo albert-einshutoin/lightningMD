@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LightningMD テスト</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        textarea {
+            width: 100%;
+            height: 200px;
+            margin: 10px 0;
+        }
+        #output {
+            border: 1px solid #ccc;
+            padding: 15px;
+            background: #f9f9f9;
+            margin: 10px 0;
+            min-height: 100px;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            background: #007cba;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #005a87;
+        }
+    </style>
+</head>
+<body>
+    <h1>LightningMD テスト</h1>
+    
+    <textarea id="markdown" placeholder="ここにMarkdownテキストを入力してください...">
+# Hello World
+
+これは **LightningMD** のテストです。
+
+- リスト項目1
+- リスト項目2
+- リスト項目3
+
+```javascript
+console.log("Hello, World!");
+```
+
+> これは引用文です。
+
+## HTML埋め込みテスト
+
+<div style="color: red;">HTMLブロック</div>
+
+<span style="color: blue;">インラインHTML</span>
+
+## セキュリティテスト
+
+<script>alert('XSS攻撃');</script>
+
+<a href="javascript:alert('危険なリンク')">危険なリンク</a>
+
+<a href="https://example.com">安全なリンク</a>
+    </textarea>
+    
+    <div>
+        <button onclick="convertToHtml()">HTMLに変換 (Safe)</button>
+        <button onclick="convertToHtmlUnsafe()">HTMLに変換 (Unsafe)</button>
+        <button onclick="convertToHtmlSecure()">セキュアモード変換</button>
+        <button onclick="convertToJson()">JSON ASTに変換</button>
+        <button onclick="analyzeDocument()">ドキュメント解析</button>
+        <button onclick="testBidirectional()">双方向変換テスト</button>
+        <button onclick="testPresets()">プリセットテスト</button>
+        <button onclick="testCustomRendering()">カスタムレンダリングテスト</button>
+        <button onclick="getVersionInfo()">バージョン情報</button>
+    </div>
+    
+    <div>
+        <h3>設定オプション:</h3>
+        <label><input type="checkbox" id="enableHtml" checked> HTML有効化</label>
+        <label><input type="checkbox" id="enableGfm" checked> GFM拡張</label>
+        <select id="securityMode">
+            <option value="strict">Strict</option>
+            <option value="safe" selected>Safe</option>
+            <option value="trusted">Trusted</option>
+            <option value="unsafe">Unsafe</option>
+        </select>
+    </div>
+    
+    <div id="output"></div>
+    
+    <script type="module">
+        import { initLightningMD, markdownToHtml, markdownToJson, getVersion } from './index.js';
+        
+        let initialized = false;
+        
+        async function ensureInit() {
+            if (!initialized) {
+                await initLightningMD();
+                initialized = true;
+                console.log('LightningMD initialized');
+            }
+        }
+        
+        window.convertToHtml = async function() {
+            try {
+                await ensureInit();
+                const markdown = document.getElementById('markdown').value;
+                
+                // Get current options from UI
+                const options = {
+                    html: document.getElementById('enableHtml').checked,
+                    security_mode: document.getElementById('securityMode').value,
+                    tables: true,
+                    footnotes: true,
+                    strikethrough: true,
+                    tasklists: true,
+                    smart_punctuation: true,
+                    autolink: document.getElementById('enableGfm').checked,
+                    emoji: document.getElementById('enableGfm').checked,
+                    linkify: document.getElementById('enableGfm').checked
+                };
+                
+                // Create LightningMD instance with options
+                const { WasmLightningMD } = await import('./index.js');
+                const lmd = WasmLightningMD.withOptions(options);
+                const html = lmd.toHtml(markdown);
+                
+                document.getElementById('output').innerHTML = `
+                    <h3>HTML出力 (${options.security_mode}モード):</h3>
+                    <div style="border:1px solid #ddd; padding:10px; background:#f9f9f9;">
+                        <h4>生HTML:</h4>
+                        <pre style="white-space:pre-wrap; font-size:12px;">${html.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
+                        <h4>レンダリング結果:</h4>
+                        <div style="border:1px solid #ccc; padding:10px; background:white;">${html}</div>
+                    </div>
+                `;
+            } catch (error) {
+                document.getElementById('output').innerHTML = `<h3>エラー:</h3><pre style="color:red;">${error}</pre>`;
+            }
+        };
+        
+        window.convertToHtmlUnsafe = async function() {
+            try {
+                await ensureInit();
+                const markdown = document.getElementById('markdown').value;
+                
+                // Force unsafe mode
+                const options = {
+                    html: true,
+                    security_mode: 'unsafe',
+                    tables: true,
+                    footnotes: true,
+                    strikethrough: true,
+                    tasklists: true,
+                    smart_punctuation: true
+                };
+                
+                const { WasmLightningMD } = await import('./index.js');
+                const lmd = WasmLightningMD.withOptions(options);
+                const html = lmd.toHtml(markdown);
+                
+                document.getElementById('output').innerHTML = `
+                    <h3>HTML出力 (Unsafeモード - 危険!):</h3>
+                    <div style="border:2px solid #ff0000; padding:10px; background:#ffe6e6;">
+                        <p style="color:red; font-weight:bold;">⚠️ セキュリティ警告: このモードではXSS攻撃が可能です</p>
+                        <h4>生HTML:</h4>
+                        <pre style="white-space:pre-wrap; font-size:12px;">${html.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
+                        <h4>レンダリング結果:</h4>
+                        <div style="border:1px solid #ccc; padding:10px; background:white;">${html}</div>
+                    </div>
+                `;
+            } catch (error) {
+                document.getElementById('output').innerHTML = `<h3>エラー:</h3><pre style="color:red;">${error}</pre>`;
+            }
+        };
+        
+        window.convertToHtmlSecure = async function() {
+            try {
+                await ensureInit();
+                const markdown = document.getElementById('markdown').value;
+                
+                const { WasmLightningMD } = await import('./index.js');
+                const lmd = new WasmLightningMD();
+                
+                // サンドボックス設定
+                const sandboxConfig = {
+                    allowed_protocols: ["https"],
+                    allowed_domains: [],
+                    max_nesting_depth: 5,
+                    max_output_size: 102400,
+                    blocked_patterns: ["<script", "javascript:", "onclick\\s*="],
+                    allow_inline_styles: false,
+                    allow_data_urls: false,
+                    strip_html: false,
+                    max_links: 100,
+                    max_images: 50
+                };
+                
+                const result = lmd.toHtmlWithSandbox(markdown, sandboxConfig);
+                
+                document.getElementById('output').innerHTML = `
+                    <h3>セキュアモード出力:</h3>
+                    <div style="border:2px solid #4CAF50; padding:10px; background:#e8f5e8;">
+                        <h4>🔒 セキュリティレポート:</h4>
+                        <pre style="font-size:12px; background:#fff; padding:5px; border:1px solid #ddd;">
+${JSON.stringify(result.securityReport, null, 2)}
+                        </pre>
+                        
+                        <h4>安全なHTML出力:</h4>
+                        <div style="border:1px solid #ccc; padding:10px; background:white;">
+                            ${result.html}
+                        </div>
+                        
+                        <h4>生HTML:</h4>
+                        <pre style="white-space:pre-wrap; font-size:12px; background:#f9f9f9; padding:5px;">
+${result.html.replace(/</g, '&lt;').replace(/>/g, '&gt;')}
+                        </pre>
+                    </div>
+                `;
+            } catch (error) {
+                document.getElementById('output').innerHTML = `<h3>エラー:</h3><pre style="color:red;">${error}</pre>`;
+            }
+        };
+        
+        window.testPresets = async function() {
+            try {
+                await ensureInit();
+                const markdown = document.getElementById('markdown').value;
+                
+                const { WasmLightningMD } = await import('./index.js');
+                
+                const presets = [
+                    { name: 'Blog', instance: WasmLightningMD.blog() },
+                    { name: 'Docs', instance: WasmLightningMD.docs() },
+                    { name: 'GitHub', instance: WasmLightningMD.github() }
+                ];
+                
+                let output = '<h3>プリセット比較:</h3>';
+                
+                for (const preset of presets) {
+                    const html = preset.instance.toHtml(markdown);
+                    const options = preset.instance.getOptions();
+                    
+                    output += `
+                        <div style="border:1px solid #ddd; margin:10px 0; padding:10px;">
+                            <h4>${preset.name} プリセット</h4>
+                            <details>
+                                <summary>設定詳細</summary>
+                                <pre style="font-size:12px;">${JSON.stringify(options, null, 2)}</pre>
+                            </details>
+                            <div style="border:1px solid #ccc; padding:10px; background:#f9f9f9;">
+                                ${html}
+                            </div>
+                        </div>
+                    `;
+                }
+                
+                document.getElementById('output').innerHTML = output;
+            } catch (error) {
+                document.getElementById('output').innerHTML = `<h3>エラー:</h3><pre style="color:red;">${error}</pre>`;
+            }
+        };
+        
+        window.convertToJson = async function() {
+            try {
+                await ensureInit();
+                const markdown = document.getElementById('markdown').value;
+                const json = await markdownToJson(markdown);
+                document.getElementById('output').innerHTML = `<h3>JSON AST:</h3><pre>${JSON.stringify(JSON.parse(json), null, 2)}</pre>`;
+            } catch (error) {
+                document.getElementById('output').innerHTML = `<h3>エラー:</h3><pre style="color:red;">${error}</pre>`;
+            }
+        };
+        
+        window.analyzeDocument = async function() {
+            try {
+                await ensureInit();
+                const markdown = document.getElementById('markdown').value;
+                
+                const { WasmLightningMD } = await import('./index.js');
+                const lmd = new WasmLightningMD();
+                
+                // Perform document analysis
+                const analysis = lmd.analyzeDocument(markdown);
+                
+                document.getElementById('output').innerHTML = `
+                    <h3>📊 ドキュメント解析結果:</h3>
+                    <div style="border:2px solid #2196F3; padding:15px; background:#e3f2fd;">
+                        <h4>📈 基本メトリクス:</h4>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 10px 0;">
+                            <div><strong>文字数:</strong> ${analysis.metrics.char_count.toLocaleString()}</div>
+                            <div><strong>単語数:</strong> ${analysis.metrics.word_count.toLocaleString()}</div>
+                            <div><strong>行数:</strong> ${analysis.metrics.line_count}</div>
+                            <div><strong>段落数:</strong> ${analysis.metrics.paragraph_count}</div>
+                            <div><strong>見出し数:</strong> ${analysis.metrics.heading_count}</div>
+                            <div><strong>リンク数:</strong> ${analysis.metrics.link_count}</div>
+                            <div><strong>画像数:</strong> ${analysis.metrics.image_count}</div>
+                            <div><strong>コードブロック数:</strong> ${analysis.metrics.code_block_count}</div>
+                            <div><strong>リスト数:</strong> ${analysis.metrics.list_count}</div>
+                            <div><strong>テーブル数:</strong> ${analysis.metrics.table_count}</div>
+                            <div><strong>読了時間:</strong> ${analysis.metrics.reading_time_minutes}分</div>
+                            <div><strong>複雑度スコア:</strong> ${analysis.metrics.complexity_score.toFixed(1)}/10</div>
+                        </div>
+                        
+                        <h4>🏗️ 文書構造:</h4>
+                        <div style="margin: 10px 0;">
+                            <div><strong>最大見出し階層:</strong> H${analysis.structure.max_heading_depth}</div>
+                            <div><strong>セクション数:</strong> ${analysis.structure.sections.length}</div>
+                            <div><strong>目次エントリ数:</strong> ${analysis.structure.table_of_contents.length}</div>
+                        </div>
+                        
+                        ${analysis.structure.heading_hierarchy.length > 0 ? `
+                            <details style="margin: 10px 0;">
+                                <summary><strong>見出し階層</strong></summary>
+                                <div style="font-family: monospace; background: #f5f5f5; padding: 10px; margin: 5px 0;">
+                                    ${renderHeadingHierarchy(analysis.structure.heading_hierarchy)}
+                                </div>
+                            </details>
+                        ` : ''}
+                        
+                        <h4>🔍 コンテンツ洞察:</h4>
+                        <div style="margin: 10px 0;">
+                            <div><strong>文章スタイル:</strong></div>
+                            <div style="margin-left: 20px;">
+                                • 平均文長: ${analysis.insights.writing_style.avg_sentence_length.toFixed(1)}語<br>
+                                • 平均段落長: ${analysis.insights.writing_style.avg_paragraph_length.toFixed(1)}語
+                            </div>
+                            
+                            <div style="margin: 10px 0;"><strong>コンテンツバランス:</strong></div>
+                            <div style="margin-left: 20px;">
+                                • テキスト: ${analysis.insights.writing_style.content_balance.text_percentage.toFixed(1)}%<br>
+                                • コード: ${analysis.insights.writing_style.content_balance.code_percentage.toFixed(1)}%<br>
+                                • メディア: ${analysis.insights.writing_style.content_balance.media_percentage.toFixed(1)}%<br>
+                                • リスト: ${analysis.insights.writing_style.content_balance.list_percentage.toFixed(1)}%
+                            </div>
+                            
+                            <div style="margin: 10px 0;"><strong>アクセシビリティスコア:</strong> ${analysis.insights.accessibility_score.toFixed(1)}/10</div>
+                        </div>
+                        
+                        ${Object.keys(analysis.insights.language_distribution).length > 0 ? `
+                            <details style="margin: 10px 0;">
+                                <summary><strong>コード言語分布</strong></summary>
+                                <div style="margin: 5px 0;">
+                                    ${Object.entries(analysis.insights.language_distribution)
+                                        .map(([lang, count]) => `<div>• ${lang}: ${count}ブロック</div>`)
+                                        .join('')}
+                                </div>
+                            </details>
+                        ` : ''}
+                        
+                        ${analysis.insights.seo_recommendations.length > 0 ? `
+                            <details style="margin: 10px 0;">
+                                <summary><strong>SEO推奨事項</strong></summary>
+                                <div style="margin: 5px 0;">
+                                    ${analysis.insights.seo_recommendations
+                                        .map(rec => `<div>• ${rec}</div>`)
+                                        .join('')}
+                                </div>
+                            </details>
+                        ` : ''}
+                        
+                        <details style="margin: 10px 0;">
+                            <summary><strong>詳細データ (JSON)</strong></summary>
+                            <pre style="background: #f9f9f9; padding: 10px; font-size: 11px; overflow: auto; max-height: 300px;">
+${JSON.stringify(analysis, null, 2)}
+                            </pre>
+                        </details>
+                    </div>
+                `;
+            } catch (error) {
+                document.getElementById('output').innerHTML = `<h3>エラー:</h3><pre style="color:red;">${error}</pre>`;
+            }
+        };
+        
+        function renderHeadingHierarchy(hierarchy, level = 0) {
+            return hierarchy.map(node => {
+                const indent = '  '.repeat(level);
+                const headingMarker = '#'.repeat(node.heading.level);
+                let result = `${indent}${headingMarker} ${node.heading.text}\\n`;
+                if (node.children && node.children.length > 0) {
+                    result += renderHeadingHierarchy(node.children, level + 1);
+                }
+                return result;
+            }).join('');
+        }
+        
+        window.testBidirectional = async function() {
+            try {
+                await ensureInit();
+                const markdown = document.getElementById('markdown').value;
+                
+                const { WasmLightningMD } = await import('./index.js');
+                const lmd = new WasmLightningMD();
+                
+                // Step 1: Markdown -> HTML
+                const html = lmd.toHtml(markdown);
+                
+                // Step 2: HTML -> Markdown
+                const roundtripMarkdown = lmd.htmlToMarkdown(html);
+                
+                // Step 3: Markdown -> HTML (again)
+                const finalHtml = lmd.toHtml(roundtripMarkdown);
+                
+                // Calculate accuracy metrics
+                const originalWords = markdown.split(/\s+/).filter(w => w.length > 0);
+                const roundtripWords = roundtripMarkdown.split(/\s+/).filter(w => w.length > 0);
+                
+                const wordPreservation = calculateWordPreservation(originalWords, roundtripWords);
+                const lengthPreservation = Math.abs(markdown.length - roundtripMarkdown.length);
+                const structurePreservation = calculateStructurePreservation(markdown, roundtripMarkdown);
+                
+                document.getElementById('output').innerHTML = `
+                    <h3>🔄 双方向変換テスト結果:</h3>
+                    <div style="border:2px solid #9C27B0; padding:15px; background:#f3e5f5;">
+                        <h4>📊 変換精度メトリクス:</h4>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 10px 0;">
+                            <div><strong>単語保持率:</strong> ${(wordPreservation * 100).toFixed(1)}%</div>
+                            <div><strong>文字数差:</strong> ${lengthPreservation} chars</div>
+                            <div><strong>構造保持率:</strong> ${(structurePreservation * 100).toFixed(1)}%</div>
+                            <div><strong>元の長さ:</strong> ${markdown.length} chars</div>
+                            <div><strong>往復後:</strong> ${roundtripMarkdown.length} chars</div>
+                            <div><strong>変換効率:</strong> ${((1 - lengthPreservation / markdown.length) * 100).toFixed(1)}%</div>
+                        </div>
+                        
+                        <h4>🔄 変換プロセス:</h4>
+                        
+                        <details style="margin: 10px 0;">
+                            <summary><strong>1. 元のMarkdown</strong></summary>
+                            <pre style="background: #f9f9f9; padding: 10px; font-size: 12px; overflow: auto; max-height: 200px;">${markdown}</pre>
+                        </details>
+                        
+                        <details style="margin: 10px 0;">
+                            <summary><strong>2. 生成されたHTML</strong></summary>
+                            <div style="background: #f9f9f9; padding: 10px; font-size: 12px; overflow: auto; max-height: 200px;">
+                                <pre>${html.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
+                            </div>
+                        </details>
+                        
+                        <details style="margin: 10px 0;">
+                            <summary><strong>3. 逆変換されたMarkdown</strong></summary>
+                            <pre style="background: #f9f9f9; padding: 10px; font-size: 12px; overflow: auto; max-height: 200px;">${roundtripMarkdown}</pre>
+                        </details>
+                        
+                        <details style="margin: 10px 0;">
+                            <summary><strong>4. 最終HTML (確認用)</strong></summary>
+                            <div style="background: #f9f9f9; padding: 10px; font-size: 12px; overflow: auto; max-height: 200px;">
+                                <pre>${finalHtml.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
+                            </div>
+                        </details>
+                        
+                        ${wordPreservation > 0.9 ? 
+                            '<div style="color: green; font-weight: bold;">✅ 高い変換精度を達成しました！</div>' :
+                            wordPreservation > 0.7 ?
+                                '<div style="color: orange; font-weight: bold;">⚠️ 変換で一部の情報が失われました</div>' :
+                                '<div style="color: red; font-weight: bold;">❌ 変換精度が低いです。フォーマットを確認してください</div>'
+                        }
+                        
+                        <h4>🔍 差分レポート:</h4>
+                        <div style="background: #f5f5f5; padding: 10px; font-family: monospace; font-size: 12px;">
+                            ${generateDiffReport(markdown, roundtripMarkdown)}
+                        </div>
+                    </div>
+                `;
+            } catch (error) {
+                document.getElementById('output').innerHTML = `<h3>エラー:</h3><pre style="color:red;">${error}</pre>`;
+            }
+        };
+        
+        function calculateWordPreservation(originalWords, roundtripWords) {
+            if (originalWords.length === 0) return 1.0;
+            
+            const originalSet = new Set(originalWords);
+            const roundtripSet = new Set(roundtripWords);
+            
+            let intersection = 0;
+            originalSet.forEach(word => {
+                if (roundtripSet.has(word)) intersection++;
+            });
+            
+            return intersection / originalWords.length;
+        }
+        
+        function calculateStructurePreservation(original, roundtrip) {
+            const originalHeadings = (original.match(/^#+\s/gm) || []).length;
+            const roundtripHeadings = (roundtrip.match(/^#+\s/gm) || []).length;
+            
+            const originalLists = (original.match(/^[\s]*[-*+]\s/gm) || []).length;
+            const roundtripLists = (roundtrip.match(/^[\s]*[-*+]\s/gm) || []).length;
+            
+            const originalCodeBlocks = (original.match(/```/g) || []).length / 2;
+            const roundtripCodeBlocks = (roundtrip.match(/```/g) || []).length / 2;
+            
+            if (originalHeadings === 0 && originalLists === 0 && originalCodeBlocks === 0) {
+                return 1.0;
+            }
+            
+            const headingAccuracy = originalHeadings === 0 ? 1.0 : Math.min(roundtripHeadings, originalHeadings) / originalHeadings;
+            const listAccuracy = originalLists === 0 ? 1.0 : Math.min(roundtripLists, originalLists) / originalLists;
+            const codeAccuracy = originalCodeBlocks === 0 ? 1.0 : Math.min(roundtripCodeBlocks, originalCodeBlocks) / originalCodeBlocks;
+            
+            return (headingAccuracy + listAccuracy + codeAccuracy) / 3;
+        }
+        
+        function generateDiffReport(original, roundtrip) {
+            const originalLines = original.split('\n');
+            const roundtripLines = roundtrip.split('\n');
+            
+            const maxLines = Math.max(originalLines.length, roundtripLines.length);
+            let diffCount = 0;
+            let report = '';
+            
+            for (let i = 0; i < maxLines && diffCount < 5; i++) {
+                const origLine = originalLines[i] || '';
+                const roundLine = roundtripLines[i] || '';
+                
+                if (origLine !== roundLine) {
+                    diffCount++;
+                    report += `Line ${i + 1}:\n`;
+                    report += `  - ${origLine}\n`;
+                    report += `  + ${roundLine}\n`;
+                }
+            }
+            
+            if (diffCount === 0) {
+                report = '完全一致: 差分はありません！';
+            } else if (maxLines - diffCount > diffCount) {
+                report += `\n... (${maxLines - diffCount}行が一致, ${diffCount}行が異なる)`;
+            }
+            
+            return report || '差分なし';
+        }
+        
+        window.testCustomRendering = async function() {
+            try {
+                await ensureInit();
+                const markdown = document.getElementById('markdown').value;
+                
+                const { WasmLightningMD } = await import('./index.js');
+                const lmd = new WasmLightningMD();
+                
+                // Test blog template
+                const blogVars = {
+                    title: "ブログ記事のタイトル",
+                    date: "2024-01-15",
+                    formatted_date: "2024年1月15日",
+                    author: "LightningMD"
+                };
+                
+                const blogResult = await lmd.renderBlog(markdown, blogVars);
+                
+                // Test documentation template
+                const docsVars = {
+                    title: "ドキュメント",
+                    version: "1.0.0",
+                    last_updated: new Date().toLocaleDateString('ja-JP')
+                };
+                
+                const docsResult = await lmd.renderDocs(markdown, docsVars);
+                
+                document.getElementById('output').innerHTML = `
+                    <h3>🎨 カスタムレンダリング結果:</h3>
+                    <div style="border:2px solid #FF9800; padding:15px; background:#fff3e0;">
+                        <h4>📝 ブログテンプレート:</h4>
+                        <details>
+                            <summary>生成されたHTML</summary>
+                            <pre style="background: #f9f9f9; padding: 10px; font-size: 11px; overflow: auto; max-height: 300px;">${blogResult.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
+                        </details>
+                        <div style="border: 1px solid #ddd; margin: 10px 0; background: white;">
+                            <iframe srcdoc="${blogResult.replace(/"/g, '&quot;')}" style="width: 100%; height: 200px; border: none;"></iframe>
+                        </div>
+                        
+                        <h4>📚 ドキュメントテンプレート:</h4>
+                        <details>
+                            <summary>生成されたHTML</summary>
+                            <pre style="background: #f9f9f9; padding: 10px; font-size: 11px; overflow: auto; max-height: 300px;">${docsResult.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
+                        </details>
+                        <div style="border: 1px solid #ddd; margin: 10px 0; background: white;">
+                            <iframe srcdoc="${docsResult.replace(/"/g, '&quot;')}" style="width: 100%; height: 200px; border: none;"></iframe>
+                        </div>
+                        
+                        <h4>📊 レンダリング統計:</h4>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 10px 0;">
+                            <div><strong>ブログHTML:</strong> ${blogResult.length.toLocaleString()} chars</div>
+                            <div><strong>ドキュメントHTML:</strong> ${docsResult.length.toLocaleString()} chars</div>
+                            <div><strong>元のMarkdown:</strong> ${markdown.length} chars</div>
+                            <div><strong>ブログ圧縮率:</strong> ${((blogResult.length / markdown.length) * 100).toFixed(1)}%</div>
+                            <div><strong>ドキュメント圧縮率:</strong> ${((docsResult.length / markdown.length) * 100).toFixed(1)}%</div>
+                        </div>
+                        
+                        <div style="margin: 10px 0; padding: 10px; background: #e8f5e8; border-left: 4px solid #4CAF50;">
+                            <strong>✅ カスタムレンダリング機能:</strong><br>
+                            • テンプレートベースの出力生成<br>
+                            • 複数の出力フォーマット対応<br>
+                            • プラグインシステムによる拡張<br>
+                            • 変数置換とカスタマイゼーション<br>
+                            • アセット管理とポストプロセッシング
+                        </div>
+                    </div>
+                `;
+            } catch (error) {
+                document.getElementById('output').innerHTML = `<h3>エラー:</h3><pre style="color:red;">${error}</pre>`;
+            }
+        };
+        
+        window.getVersionInfo = async function() {
+            try {
+                await ensureInit();
+                const version = await getVersion();
+                document.getElementById('output').innerHTML = `<h3>バージョン情報:</h3><p>LightningMD v${version}</p>`;
+            } catch (error) {
+                document.getElementById('output').innerHTML = `<h3>エラー:</h3><pre style="color:red;">${error}</pre>`;
+            }
+        };
+    </script>
+</body>
+</html> 

@@ -23,6 +23,7 @@ pub mod editor;
 pub mod mdx;
 pub mod simd;
 pub mod memory;
+pub mod parallel;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;
@@ -43,6 +44,7 @@ pub use editor::{HtmlToMarkdownConverter, ConversionOptions, WysiwygEditor, Edit
 pub use mdx::{MdxParser, MdxOptions, MdxDocument, JsxRuntime, ComponentNaming, renderer::{MdxRenderer, MdxRenderOptions, OutputFormat}};
 pub use simd::{SIMDTextProcessor, MarkdownPattern, PatternMatch, SIMDPerformanceStats, SIMDType};
 pub use memory::{ObjectPool, BufferPool, PoolStats, PoolStatsSummary, ThreadLocalPool, EfficientAstBuilder, MemoryPerformanceMetrics, RenderBuffer};
+pub use parallel::{WorkStealingProcessor, ProcessingTask, TaskPriority, ParallelStats, ParallelProcessingResult, EfficiencyMetrics, parallel_process_files, parallel_batch_process};
 
 /// Main entry point for Markdown processing
 pub struct LightningMD {
@@ -54,6 +56,7 @@ pub struct LightningMD {
     buffer_pool: BufferPool,
     ast_builder: EfficientAstBuilder,
     memory_metrics: std::sync::Arc<std::sync::Mutex<MemoryPerformanceMetrics>>,
+    parallel_processor: WorkStealingProcessor,
 }
 
 impl Default for LightningMD {
@@ -78,6 +81,7 @@ impl LightningMD {
             buffer_pool: BufferPool::new(),
             ast_builder: EfficientAstBuilder::new(),
             memory_metrics: std::sync::Arc::new(std::sync::Mutex::new(MemoryPerformanceMetrics::new())),
+            parallel_processor: WorkStealingProcessor::new(),
         }
     }
     
@@ -123,6 +127,7 @@ impl LightningMD {
             buffer_pool: BufferPool::new(),
             ast_builder: EfficientAstBuilder::new(),
             memory_metrics: std::sync::Arc::new(std::sync::Mutex::new(MemoryPerformanceMetrics::new())),
+            parallel_processor: WorkStealingProcessor::new(),
         }
     }
     
@@ -487,6 +492,204 @@ impl MemoryEfficiencyReport {
         report.push_str(&format!("Memory saved: {:.2} MB\n", self.estimated_memory_saved as f64 / (1024.0 * 1024.0)));
         report.push_str(&format!("Total allocations: {}\n", self.total_allocations));
         report.push_str(&format!("Pool efficiency: {:.1}%\n", self.pool_efficiency));
+        
+        if !self.recommendations.is_empty() {
+            report.push_str("\n💡 Recommendations:\n");
+            for (i, rec) in self.recommendations.iter().enumerate() {
+                report.push_str(&format!("  {}. {}\n", i + 1, rec));
+            }
+        }
+        
+        report
+    }
+    
+    /// 並列でMarkdownファイルを処理
+    pub fn process_files_parallel(&self, file_paths: &[std::path::PathBuf]) -> LMDResult<ParallelProcessingResult> {
+        parallel_process_files(file_paths, |content| self.to_html(content))
+    }
+    
+    /// 並列でMarkdownコンテンツをバッチ処理
+    pub fn batch_process_parallel(&self, contents: Vec<String>) -> LMDResult<ParallelProcessingResult> {
+        parallel_batch_process(contents, |content| self.to_html(content))
+    }
+    
+    /// カスタムワーカー数で並列処理
+    pub fn process_parallel_with_workers(&self, contents: Vec<String>, worker_count: usize) -> LMDResult<ParallelProcessingResult> {
+        let processor = WorkStealingProcessor::with_workers(worker_count);
+        
+        let tasks: Vec<_> = contents
+            .into_iter()
+            .enumerate()
+            .map(|(i, content)| ProcessingTask::new(i, content))
+            .collect();
+        
+        processor.process_parallel(tasks, |content| self.to_html(content))
+    }
+    
+    /// 並列処理統計を取得
+    pub fn get_parallel_stats(&self) -> ParallelStats {
+        self.parallel_processor.get_stats()
+    }
+    
+    /// 並列プロセッサーをリセット
+    pub fn reset_parallel_processor(&self) {
+        self.parallel_processor.reset();
+    }
+}
+
+/// 並列処理パフォーマンスレポート
+#[derive(Debug, Clone)]
+pub struct ParallelPerformanceReport {
+    /// 並列処理結果
+    pub processing_result: ParallelProcessingResult,
+    
+    /// 効率性分析
+    pub efficiency_analysis: EfficiencyAnalysis,
+    
+    /// 推奨事項
+    pub recommendations: Vec<String>,
+}
+
+/// 効率性分析
+#[derive(Debug, Clone)]
+pub struct EfficiencyAnalysis {
+    /// CPU使用率
+    pub cpu_utilization: f64,
+    
+    /// 負荷分散品質
+    pub load_balance_quality: String,
+    
+    /// スケーラビリティ評価
+    pub scalability_rating: String,
+    
+    /// ボトルネック分析
+    pub bottlenecks: Vec<String>,
+}
+
+impl ParallelPerformanceReport {
+    /// 新しいレポートを作成
+    pub fn new(result: ParallelProcessingResult) -> Self {
+        let efficiency_analysis = Self::analyze_efficiency(&result);
+        let recommendations = Self::generate_recommendations(&result, &efficiency_analysis);
+        
+        Self {
+            processing_result: result,
+            efficiency_analysis,
+            recommendations,
+        }
+    }
+    
+    /// 効率性を分析
+    fn analyze_efficiency(result: &ParallelProcessingResult) -> EfficiencyAnalysis {
+        let metrics = &result.efficiency_metrics;
+        
+        let load_balance_quality = if metrics.load_balance_efficiency > 0.9 {
+            "Excellent".to_string()
+        } else if metrics.load_balance_efficiency > 0.7 {
+            "Good".to_string()
+        } else if metrics.load_balance_efficiency > 0.5 {
+            "Fair".to_string()
+        } else {
+            "Poor".to_string()
+        };
+        
+        let scalability_rating = if metrics.scalability_factor > 0.8 {
+            "Highly Scalable".to_string()
+        } else if metrics.scalability_factor > 0.6 {
+            "Moderately Scalable".to_string()
+        } else {
+            "Limited Scalability".to_string()
+        };
+        
+        let mut bottlenecks = Vec::new();
+        
+        if metrics.parallel_efficiency < 0.6 {
+            bottlenecks.push("Low parallel efficiency - consider reducing overhead".to_string());
+        }
+        
+        if metrics.load_balance_efficiency < 0.7 {
+            bottlenecks.push("Poor load balancing - work stealing not effective".to_string());
+        }
+        
+        if result.stats.steal_stats.success_rate < 0.3 {
+            bottlenecks.push("Low steal success rate - may need chunk size adjustment".to_string());
+        }
+        
+        EfficiencyAnalysis {
+            cpu_utilization: metrics.parallel_efficiency * 100.0,
+            load_balance_quality,
+            scalability_rating,
+            bottlenecks,
+        }
+    }
+    
+    /// 推奨事項を生成
+    fn generate_recommendations(result: &ParallelProcessingResult, analysis: &EfficiencyAnalysis) -> Vec<String> {
+        let mut recommendations = Vec::new();
+        let metrics = &result.efficiency_metrics;
+        
+        if metrics.parallel_efficiency < 0.7 {
+            recommendations.push(format!(
+                "Consider using {} workers instead of current setup for better efficiency",
+                metrics.recommended_workers
+            ));
+        }
+        
+        if analysis.cpu_utilization < 70.0 {
+            recommendations.push("CPU utilization is low - consider increasing work per task".to_string());
+        }
+        
+        if result.stats.steal_stats.success_rate < 0.5 {
+            recommendations.push("Work stealing efficiency is low - consider adjusting chunk sizes".to_string());
+        }
+        
+        if metrics.load_balance_efficiency > 0.9 && metrics.parallel_efficiency > 0.8 {
+            recommendations.push("Parallel processing is well-optimized! Consider scaling up worker count".to_string());
+        }
+        
+        if analysis.bottlenecks.is_empty() {
+            recommendations.push("Parallel processing performance is optimal".to_string());
+        }
+        
+        recommendations
+    }
+    
+    /// レポートを表示用にフォーマット
+    pub fn format_report(&self) -> String {
+        let mut report = String::new();
+        
+        report.push_str("🚀 Parallel Processing Performance Report\n");
+        report.push_str("════════════════════════════════════════\n");
+        
+        let result = &self.processing_result;
+        report.push_str(&format!("Tasks processed: {}\n", result.results.len()));
+        report.push_str(&format!("Total duration: {:?}\n", result.total_duration));
+        report.push_str(&format!("Throughput: {:.1} tasks/sec\n", result.stats.throughput));
+        report.push_str(&format!("Success rate: {:.1}%\n", 
+            result.results.iter().filter(|r| r.success).count() as f64 / result.results.len() as f64 * 100.0
+        ));
+        
+        report.push_str("\n📊 Efficiency Metrics:\n");
+        report.push_str(&format!("  Parallel efficiency: {:.1}%\n", result.efficiency_metrics.parallel_efficiency * 100.0));
+        report.push_str(&format!("  Load balance efficiency: {:.1}%\n", result.efficiency_metrics.load_balance_efficiency * 100.0));
+        report.push_str(&format!("  Scalability factor: {:.2}\n", result.efficiency_metrics.scalability_factor));
+        report.push_str(&format!("  CPU utilization: {:.1}%\n", self.efficiency_analysis.cpu_utilization));
+        
+        report.push_str("\n⚙️  Work Stealing Stats:\n");
+        report.push_str(&format!("  Steal attempts: {}\n", result.stats.steal_stats.total_attempts));
+        report.push_str(&format!("  Successful steals: {}\n", result.stats.steal_stats.successful_steals));
+        report.push_str(&format!("  Success rate: {:.1}%\n", result.stats.steal_stats.success_rate * 100.0));
+        
+        report.push_str("\n📈 Analysis:\n");
+        report.push_str(&format!("  Load balance quality: {}\n", self.efficiency_analysis.load_balance_quality));
+        report.push_str(&format!("  Scalability rating: {}\n", self.efficiency_analysis.scalability_rating));
+        
+        if !self.efficiency_analysis.bottlenecks.is_empty() {
+            report.push_str("\n⚠️  Identified Bottlenecks:\n");
+            for (i, bottleneck) in self.efficiency_analysis.bottlenecks.iter().enumerate() {
+                report.push_str(&format!("  {}. {}\n", i + 1, bottleneck));
+            }
+        }
         
         if !self.recommendations.is_empty() {
             report.push_str("\n💡 Recommendations:\n");

@@ -1,0 +1,198 @@
+name: Performance Issue
+description: Report a performance problem with LightningMD
+title: "[Performance] "
+labels: ["performance", "bug"]
+assignees: []
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a performance issue! Please provide details to help us optimize LightningMD.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What version of LightningMD are you using?
+      placeholder: "v0.1.0 or commit hash"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      description: Which environment are you using?
+      options:
+        - CLI (Native binary)
+        - WASM (Browser)
+        - WASM (Node.js)
+        - Rust library
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: What platform and hardware are you running on?
+      placeholder: "Linux x64, macOS M1, Windows x64, etc."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: issue-type
+    attributes:
+      label: Performance Issue Type
+      description: What kind of performance problem are you experiencing?
+      options:
+        - Slow parsing/rendering
+        - High memory usage
+        - Memory leak
+        - CPU usage spike
+        - Slow startup time
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Problem Description
+      description: Describe the performance issue you're experiencing
+      placeholder: "When processing large files, the conversion takes..."
+    validations:
+      required: true
+
+  - type: input
+    id: file-size
+    attributes:
+      label: Input File Size
+      description: How large is the Markdown file you're processing?
+      placeholder: "1MB, 10MB, 100MB, etc."
+    validations:
+      required: true
+
+  - type: textarea
+    id: timing
+    attributes:
+      label: Performance Measurements
+      description: What timing/memory measurements did you observe?
+      placeholder: |
+        - Conversion time: 5.2 seconds
+        - Memory usage: 2.1 GB
+        - CPU usage: 100% for 10 seconds
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Performance
+      description: What performance did you expect?
+      placeholder: "I expected conversion to complete in under 1 second..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: sample-input
+    attributes:
+      label: Sample Input
+      description: Provide a sample of the Markdown content causing issues (or describe the pattern)
+      render: markdown
+      placeholder: |
+        ```markdown
+        # Sample content that causes performance issues
+        ```
+        
+        Or describe the pattern: "Many nested lists with code blocks"
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command/Code Used
+      description: Show the command or code you used
+      render: bash
+      placeholder: |
+        ```bash
+        lmd large-file.md -o output.html
+        ```
+        
+        or
+        
+        ```rust
+        let parser = LightningMD::new();
+        let result = parser.parse(&content);
+        ```
+
+  - type: textarea
+    id: profiling
+    attributes:
+      label: Profiling Information
+      description: Any profiling data you've collected (flamegraphs, memory profiles, etc.)
+      placeholder: "Attached flamegraph shows 80% time spent in..."
+
+  - type: textarea
+    id: comparison
+    attributes:
+      label: Comparison with Other Tools
+      description: How does performance compare with other Markdown parsers?
+      placeholder: "pandoc processes the same file in 0.5 seconds..."
+
+  - type: dropdown
+    id: reproducibility
+    attributes:
+      label: Reproducibility
+      description: How consistently can you reproduce this issue?
+      options:
+        - Always (100%)
+        - Often (75-99%)
+        - Sometimes (25-74%)
+        - Rarely (1-24%)
+        - Unable to reproduce
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workarounds
+      description: Have you found any workarounds for this issue?
+      placeholder: "Breaking the file into smaller chunks helps..."
+
+  - type: checkboxes
+    id: features
+    attributes:
+      label: Features Used
+      description: Which LightningMD features are you using? (Check all that apply)
+      options:
+        - label: Default HTML rendering
+        - label: JSON AST output
+        - label: Parallel processing
+        - label: SIMD optimizations
+        - label: Custom plugins
+        - label: MDX support
+        - label: Security features
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context
+      description: Any other information that might help diagnose the issue
+      placeholder: "This issue started after upgrading from version..."
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission Checklist
+      description: Please verify these items before submitting
+      options:
+        - label: I have searched for existing performance issues
+          required: true
+        - label: I have provided timing/memory measurements
+          required: true
+        - label: I have tested with the latest version
+          required: true
+        - label: I have provided a reproducible example
+          required: true

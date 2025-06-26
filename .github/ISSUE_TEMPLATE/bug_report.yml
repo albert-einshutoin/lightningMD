@@ -1,0 +1,145 @@
+name: Bug Report
+description: Report a bug to help us improve LightningMD
+title: "[Bug] "
+labels: ["bug", "triage"]
+assignees: []
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please fill out the information below to help us resolve the issue.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What version of LightningMD are you using?
+      placeholder: "v0.1.0 or commit hash"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      description: Which environment are you using?
+      options:
+        - CLI (Native binary)
+        - WASM (Browser)
+        - WASM (Node.js)
+        - Rust library
+        - Other (please specify)
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: What platform are you running on?
+      placeholder: "Linux, macOS, Windows, Browser (Chrome/Firefox/Safari)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Bug Description
+      description: A clear and concise description of what the bug is.
+      placeholder: "When I do X, Y happens instead of Z..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Steps to reproduce the behavior
+      placeholder: |
+        1. Run command '...'
+        2. With input '...'
+        3. See error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+      description: What actually happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: input
+    attributes:
+      label: Sample Input
+      description: Minimal Markdown input that reproduces the issue
+      render: markdown
+      placeholder: |
+        ```markdown
+        # Your sample markdown here
+        ```
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Actual Output
+      description: The HTML output or error message you received
+      render: html
+      placeholder: |
+        ```html
+        <!-- Your actual output here -->
+        ```
+
+  - type: textarea
+    id: expected-output
+    attributes:
+      label: Expected Output
+      description: The HTML output you expected to receive
+      render: html
+      placeholder: |
+        ```html
+        <!-- Your expected output here -->
+        ```
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error Logs
+      description: Any relevant error logs or stack traces
+      render: text
+      placeholder: |
+        Error: ...
+        Stack trace: ...
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context
+      description: Any other context about the problem
+      placeholder: "This bug started happening after..."
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission Checklist
+      description: Please verify these items before submitting
+      options:
+        - label: I have searched for existing issues that might be related
+          required: true
+        - label: I have provided a minimal reproducible example
+          required: true
+        - label: I have tested with the latest version
+          required: true
+        - label: I have read the documentation
+          required: false

@@ -1,0 +1,108 @@
+version: 2
+updates:
+  # Rust dependencies
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+    open-pull-requests-limit: 10
+    reviewers:
+      - "lightning-md/maintainers"
+    assignees:
+      - "lightning-md/maintainers"
+    commit-message:
+      prefix: "deps"
+      prefix-development: "dev-deps"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "rust"
+    ignore:
+      # Ignore major version updates for these critical dependencies
+      - dependency-name: "pulldown-cmark"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "serde"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "clap"
+        update-types: ["version-update:semver-major"]
+    groups:
+      serde:
+        patterns:
+          - "serde*"
+      wasm:
+        patterns:
+          - "wasm-*"
+          - "js-sys"
+          - "web-sys"
+      dev-tools:
+        patterns:
+          - "criterion"
+          - "tokio"
+          - "tempfile"
+
+  # JavaScript/NPM dependencies (for WASM package)
+  - package-ecosystem: "npm"
+    directory: "/js"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "lightning-md/maintainers"
+    assignees:
+      - "lightning-md/maintainers"
+    commit-message:
+      prefix: "deps(js)"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "javascript"
+      - "wasm"
+
+  # GitHub Actions
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "lightning-md/maintainers"
+    assignees:
+      - "lightning-md/maintainers"   
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "github-actions"
+      - "ci"
+    groups:
+      actions:
+        patterns:
+          - "actions/*"
+          - "github/codeql-action"
+          - "codecov/codecov-action"
+
+  # Docker dependencies (if Dockerfile exists)
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+    open-pull-requests-limit: 3
+    reviewers:
+      - "lightning-md/maintainers"
+    assignees:
+      - "lightning-md/maintainers"
+    commit-message:
+      prefix: "deps(docker)"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "docker"

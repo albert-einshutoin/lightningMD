@@ -1,0 +1,341 @@
+name: Security Audit
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  schedule:
+    # Run security audit daily at 3 AM UTC
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Rust security audit
+  cargo-audit:
+    name: Cargo Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Install stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit
+
+      - name: Run cargo audit
+        run: cargo audit --json > audit-results.json
+
+      - name: Upload audit results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cargo-audit-results
+          path: audit-results.json
+
+      - name: Check for high/critical vulnerabilities
+        run: |
+          if cargo audit --json | jq -e '.vulnerabilities.list[] | select(.advisory.severity == "high" or .advisory.severity == "critical")' > /dev/null; then
+            echo "High or critical vulnerabilities found!"
+            cargo audit
+            exit 1
+          else
+            echo "No high or critical vulnerabilities found."
+          fi
+
+  # Dependency license check
+  license-check:
+    name: License Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Install stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-license
+        run: cargo install cargo-license
+
+      - name: Check licenses
+        run: |
+          cargo license --json > licenses.json
+          
+          # Check for forbidden licenses
+          FORBIDDEN_LICENSES=("GPL-3.0" "AGPL-3.0" "LGPL-3.0")
+          
+          for license in "${FORBIDDEN_LICENSES[@]}"; do
+            if jq -e --arg license "$license" '.dependencies[] | select(.license == $license)' licenses.json > /dev/null; then
+              echo "Forbidden license found: $license"
+              jq --arg license "$license" '.dependencies[] | select(.license == $license)' licenses.json
+              exit 1
+            fi
+          done
+          
+          echo "All licenses are compatible."
+
+      - name: Upload license report
+        uses: actions/upload-artifact@v4
+        with:
+          name: license-report
+          path: licenses.json
+
+  # WASM security checks
+  wasm-security:
+    name: WASM Security
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Install stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+
+      - name: Build WASM with security features
+        run: |
+          # Build with security-focused flags
+          RUSTFLAGS="-C target-feature=+bulk-memory,+mutable-globals" \
+          wasm-pack build --target web --out-dir pkg-security \
+          -- --features wasm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Install security analysis tools
+        run: |
+          npm install -g @webassembly/wabt
+          npm install -g wasm-opt
+
+      - name: Analyze WASM binary
+        run: |
+          cd pkg-security
+          
+          # Disassemble WASM to check for suspicious patterns
+          wasm2wat lightning_md_bg.wasm > lightning_md.wat
+          
+          # Check for potentially dangerous imports
+          echo "Checking WASM imports..."
+          grep -E "(import|call)" lightning_md.wat || true
+          
+          # Optimize and check size
+          echo "Original size: $(wc -c < lightning_md_bg.wasm) bytes"
+          wasm-opt -O3 lightning_md_bg.wasm -o lightning_md_opt.wasm
+          echo "Optimized size: $(wc -c < lightning_md_opt.wasm) bytes"
+
+      - name: Upload WASM analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-security-analysis
+          path: |
+            pkg-security/lightning_md.wat
+            pkg-security/lightning_md_opt.wasm
+
+  # Static analysis with CodeQL
+  codeql:
+    name: CodeQL Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ 'rust', 'javascript' ]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-and-quality
+
+      - name: Install Rust toolchain
+        if: matrix.language == 'rust'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache dependencies
+        if: matrix.language == 'rust'
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build for CodeQL
+        if: matrix.language == 'rust'
+        run: cargo build --all-features
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{matrix.language}}"
+
+  # Semgrep security scanning
+  semgrep:
+    name: Semgrep Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Run Semgrep
+        uses: semgrep/semgrep-action@v1
+        with:
+          config: >-
+            p/security-audit
+            p/rust
+            p/javascript
+        env:
+          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+
+  # Supply chain security
+  supply-chain:
+    name: Supply Chain Security
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Install stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-deny
+        run: cargo install cargo-deny
+
+      - name: Create deny.toml if not exists
+        run: |
+          if [ ! -f deny.toml ]; then
+            cat > deny.toml << 'EOF'
+          [licenses]
+          allow = [
+              "MIT",
+              "Apache-2.0",
+              "Apache-2.0 WITH LLVM-exception",
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "ISC",
+              "Unicode-DFS-2016",
+          ]
+          deny = [
+              "GPL-2.0",
+              "GPL-3.0",
+              "AGPL-1.0",
+              "AGPL-3.0",
+              "LGPL-2.0",
+              "LGPL-2.1",
+              "LGPL-3.0",
+          ]
+          
+          [bans]
+          multiple-versions = "warn"
+          wildcards = "allow"
+          
+          [advisories]
+          ignore = []
+          EOF
+          fi
+
+      - name: Run cargo deny
+        run: cargo deny check
+
+  # Secrets scanning
+  secrets-scan:
+    name: Secrets Scanning
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run TruffleHog
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: main
+          head: HEAD
+          extra_args: --debug --only-verified
+
+  # Security summary
+  security-summary:
+    name: Security Summary
+    runs-on: ubuntu-latest
+    needs: [cargo-audit, license-check, wasm-security, codeql, semgrep, supply-chain, secrets-scan]
+    if: always()
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+
+      - name: Generate security summary
+        run: |
+          echo "# Security Audit Summary" > security-summary.md
+          echo "" >> security-summary.md
+          echo "| Check | Status |" >> security-summary.md
+          echo "|-------|--------|" >> security-summary.md
+          echo "| Cargo Audit | ${{ needs.cargo-audit.result }} |" >> security-summary.md
+          echo "| License Check | ${{ needs.license-check.result }} |" >> security-summary.md
+          echo "| WASM Security | ${{ needs.wasm-security.result }} |" >> security-summary.md
+          echo "| CodeQL | ${{ needs.codeql.result }} |" >> security-summary.md
+          echo "| Semgrep | ${{ needs.semgrep.result }} |" >> security-summary.md
+          echo "| Supply Chain | ${{ needs.supply-chain.result }} |" >> security-summary.md
+          echo "| Secrets Scan | ${{ needs.secrets-scan.result }} |" >> security-summary.md
+          echo "" >> security-summary.md
+          
+          if [[ "${{ needs.cargo-audit.result }}" == "success" && \
+                "${{ needs.license-check.result }}" == "success" && \
+                "${{ needs.wasm-security.result }}" == "success" && \
+                "${{ needs.codeql.result }}" == "success" && \
+                "${{ needs.semgrep.result }}" == "success" && \
+                "${{ needs.supply-chain.result }}" == "success" && \
+                "${{ needs.secrets-scan.result }}" == "success" ]]; then
+            echo "✅ All security checks passed!" >> security-summary.md
+          else
+            echo "❌ Some security checks failed. Please review the results." >> security-summary.md
+          fi
+          
+          cat security-summary.md
+
+      - name: Upload security summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-summary
+          path: security-summary.md
+
+      - name: Comment PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const summary = fs.readFileSync('security-summary.md', 'utf8');
+            
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: summary
+            });

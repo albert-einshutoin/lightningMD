@@ -17,7 +17,7 @@ impl Default for AutoLinkPlugin {
 impl AutoLinkPlugin {
     pub fn new() -> Self {
         // Simple URL regex - in production, use a more robust one
-        let url_regex = Regex::new(r"https?://[^\s<>\"]+").unwrap();
+        let url_regex = Regex::new(r"https?://[^\s<>]+").unwrap();
         let email_regex = Regex::new(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b").unwrap();
         
         Self {

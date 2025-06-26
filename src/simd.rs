@@ -1,15 +1,28 @@
 //! SIMD最適化モジュール
 //!
 //! テキスト処理の高速化のためのSIMD（Single Instruction, Multiple Data）最適化
-//! AVX2/NEON対応でHTML エスケープやパターンマッチングを並列処理
+//! AVX2/AVX-512/NEON対応でHTML エスケープやパターンマッチングを並列処理
+//! 3-5倍のパフォーマンス向上を目標とした包括的なSIMD実装
 
 use crate::{LMDResult, LMDError};
+use std::time::Instant;
 
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
 #[cfg(target_arch = "aarch64")]
 use std::arch::aarch64::*;
+
+// アライメント最適化用の定数
+const SIMD_ALIGNMENT: usize = 64; // AVX-512対応
+const CHUNK_SIZE_AVX512: usize = 64;
+const CHUNK_SIZE_AVX2: usize = 32;
+const CHUNK_SIZE_NEON: usize = 16;
+const CHUNK_SIZE_SSE: usize = 16;
+
+// キャッシュライン最適化
+const CACHE_LINE_SIZE: usize = 64;
+const PREFETCH_DISTANCE: usize = 256;
 
 /// SIMD対応のテキストプロセッサー
 pub struct SIMDTextProcessor {

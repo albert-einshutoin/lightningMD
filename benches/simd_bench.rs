@@ -1,11 +1,13 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion, BenchmarkId, Throughput};
-use lightning_md::{SIMDTextProcessor, HtmlRenderer, Renderer};
+use lightning_md::{SIMDTextProcessor, EnhancedSIMDProcessor, HtmlRenderer, Renderer};
 use lightning_md::ast::*;
 
-/// HTMLエスケープのベンチマーク
+/// HTMLエスケープのベンチマーク（拡張版含む）
 fn bench_html_escape(c: &mut Criterion) {
     let simd_processor = SIMDTextProcessor::new();
     let fallback_processor = SIMDTextProcessor::with_fallback();
+    let enhanced_processor = EnhancedSIMDProcessor::new();
+    let enhanced_fallback = EnhancedSIMDProcessor::with_fallback();
     
     let inputs = vec![
         ("small", "Hello <world> & \"quotes\"".to_string()),
@@ -32,6 +34,22 @@ fn bench_html_escape(c: &mut Criterion) {
             &input,
             |b, input| {
                 b.iter(|| fallback_processor.escape_html(black_box(input)))
+            }
+        );
+        
+        group.bench_with_input(
+            BenchmarkId::new("enhanced_simd", size),
+            &input,
+            |b, input| {
+                b.iter(|| enhanced_processor.escape_html_fast(black_box(input)))
+            }
+        );
+        
+        group.bench_with_input(
+            BenchmarkId::new("enhanced_fallback", size),
+            &input,
+            |b, input| {
+                b.iter(|| enhanced_fallback.escape_html_fast(black_box(input)))
             }
         );
     }
@@ -213,13 +231,216 @@ fn bench_memory_efficiency(c: &mut Criterion) {
     group.finish();
 }
 
+/// 拡張SIMD機能のベンチマーク
+fn bench_enhanced_simd_features(c: &mut Criterion) {
+    let enhanced_processor = EnhancedSIMDProcessor::new();
+    let fallback_processor = EnhancedSIMDProcessor::with_fallback();
+    
+    // パターン検索ベンチマーク
+    let text = "This **bold** text has _italic_ and `code` elements. ".repeat(1000);
+    let patterns = &["**", "_", "`", "bold", "italic", "code"];
+    
+    let mut group = c.benchmark_group("enhanced_pattern_search");
+    group.throughput(Throughput::Bytes(text.len() as u64));
+    
+    group.bench_function("enhanced_simd_multi_pattern", |b| {
+        b.iter(|| {
+            enhanced_processor.multi_pattern_search(black_box(&text), black_box(patterns))
+        })
+    });
+    
+    group.bench_function("fallback_multi_pattern", |b| {
+        b.iter(|| {
+            fallback_processor.multi_pattern_search(black_box(&text), black_box(patterns))
+        })
+    });
+    
+    group.finish();
+    
+    // 文字分類ベンチマーク
+    let mixed_text = "Hello 世界! 123 <>&\"' \t\n".repeat(1000);
+    
+    let mut group = c.benchmark_group("char_classification");
+    group.throughput(Throughput::Bytes(mixed_text.len() as u64));
+    
+    group.bench_function("enhanced_simd_classify", |b| {
+        b.iter(|| {
+            enhanced_processor.classify_chars_fast(black_box(&mixed_text))
+        })
+    });
+    
+    group.bench_function("fallback_classify", |b| {
+        b.iter(|| {
+            fallback_processor.classify_chars_fast(black_box(&mixed_text))
+        })
+    });
+    
+    group.finish();
+    
+    // 行末正規化ベンチマーク
+    let line_ending_text = "Line 1\r\nLine 2\rLine 3\nLine 4\r\n".repeat(1000);
+    
+    let mut group = c.benchmark_group("line_ending_normalization");
+    group.throughput(Throughput::Bytes(line_ending_text.len() as u64));
+    
+    group.bench_function("enhanced_simd_normalize", |b| {
+        b.iter(|| {
+            enhanced_processor.normalize_line_endings(black_box(&line_ending_text))
+        })
+    });
+    
+    group.bench_function("fallback_normalize", |b| {
+        b.iter(|| {
+            fallback_processor.normalize_line_endings(black_box(&line_ending_text))
+        })
+    });
+    
+    group.finish();
+}
+
+/// HTML レンダラーの拡張SIMD対応ベンチマーク
+fn bench_enhanced_html_renderer(c: &mut Criterion) {
+    let enhanced_renderer = HtmlRenderer::new().with_enhanced_simd(true);
+    let simd_renderer = HtmlRenderer::new().with_enhanced_simd(false).with_simd(true);
+    let fallback_renderer = HtmlRenderer::new().with_enhanced_simd(false).with_simd(false);
+    
+    // テスト用AST作成
+    let create_complex_ast = |size: usize| -> AstNode {
+        let text_nodes: Vec<AstNode> = (0..size)
+            .map(|i| AstNode::Text { 
+                content: format!("Complex text with <tags> & \"quotes\" and 'apostrophes' #{}", i) 
+            })
+            .collect();
+        
+        AstNode::Document { 
+            children: vec![
+                AstNode::Paragraph { 
+                    children: text_nodes 
+                }
+            ] 
+        }
+    };
+    
+    let test_cases = vec![
+        ("small", create_complex_ast(10)),
+        ("medium", create_complex_ast(100)),
+        ("large", create_complex_ast(1000)),
+        ("xlarge", create_complex_ast(5000)),
+    ];
+    
+    let mut group = c.benchmark_group("enhanced_html_renderer");
+    
+    for (size, ast) in test_cases {
+        group.bench_with_input(
+            BenchmarkId::new("enhanced_simd", size),
+            &ast,
+            |b, ast| {
+                b.iter(|| enhanced_renderer.render(black_box(ast)).unwrap())
+            }
+        );
+        
+        group.bench_with_input(
+            BenchmarkId::new("legacy_simd", size),
+            &ast,
+            |b, ast| {
+                b.iter(|| simd_renderer.render(black_box(ast)).unwrap())
+            }
+        );
+        
+        group.bench_with_input(
+            BenchmarkId::new("fallback", size),
+            &ast,
+            |b, ast| {
+                b.iter(|| fallback_renderer.render(black_box(ast)).unwrap())
+            }
+        );
+    }
+    
+    group.finish();
+}
+
+/// パフォーマンス回帰テスト
+fn bench_performance_regression(c: &mut Criterion) {
+    let enhanced_processor = EnhancedSIMDProcessor::new();
+    
+    // 実世界のMarkdownコンテンツのシミュレーション
+    let realistic_content = r#"
+# Performance Test Document
+
+This document contains **many** different _formatting_ elements to test **performance**.
+
+## Code Examples
+
+Here's some code with special characters:
+
+```rust
+fn escape_html(text: &str) -> String {
+    text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;");
+}
+```
+
+## Lists and Tables
+
+1. First item with **bold** text
+2. Second item with _italic_ text  
+3. Third item with `inline code`
+
+| Name | Age | Description |
+|------|-----|-------------|
+| John | 25 | "Developer" |
+| Jane | 30 | "Designer" |
+
+## Links and Images
+
+[Link to example](https://example.com/path?param=value&other=123)
+![Image alt text](https://example.com/image.png "Title with quotes")
+
+## Special Characters
+
+The following characters need escaping: & < > " '
+
+<script>alert('This should be escaped')</script>
+"#.repeat(100);
+    
+    let mut group = c.benchmark_group("performance_regression");
+    group.throughput(Throughput::Bytes(realistic_content.len() as u64));
+    
+    // HTMLエスケープ性能テスト
+    group.bench_function("realistic_escape_performance", |b| {
+        b.iter(|| {
+            enhanced_processor.escape_html_fast(black_box(&realistic_content))
+        })
+    });
+    
+    // 全体的な処理性能テスト
+    group.bench_function("comprehensive_processing", |b| {
+        b.iter(|| {
+            let escaped = enhanced_processor.escape_html_fast(black_box(&realistic_content));
+            let normalized = enhanced_processor.normalize_line_endings(black_box(&escaped));
+            let classified = enhanced_processor.classify_chars_fast(black_box(&normalized));
+            let patterns = enhanced_processor.multi_pattern_search(black_box(&normalized), &["**", "_", "`"]);
+            
+            // すべての結果を使用して最適化による除去を防ぐ
+            black_box((escaped.len(), normalized.len(), classified.ascii_count, patterns.len()))
+        })
+    });
+    
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_html_escape,
     bench_html_renderer,
     bench_pattern_search,
     bench_real_world_markdown,
-    bench_memory_efficiency
+    bench_memory_efficiency,
+    bench_enhanced_simd_features,
+    bench_enhanced_html_renderer,
+    bench_performance_regression
 );
 
 criterion_main!(benches);

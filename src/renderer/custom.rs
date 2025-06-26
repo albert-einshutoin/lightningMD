@@ -1145,7 +1145,7 @@ impl PredefinedTemplates {
             format: OutputFormat::Html,
             options: HashMap::new(),
             templates: TemplateConfig {
-                document_template: r#"
+                document_template: r##"
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1166,7 +1166,7 @@ impl PredefinedTemplates {
     </main>
 </body>
 </html>
-                "#.to_string(),
+                "##.to_string(),
                 element_templates: HashMap::new(),
                 partials: HashMap::new(),
                 syntax: TemplateSyntax::Handlebars,

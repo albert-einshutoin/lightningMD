@@ -1,4 +1,4 @@
-use crate::{ast::*, error::*, security, simd::SIMDTextProcessor};
+use crate::{ast::*, error::*, security, simd::SIMDTextProcessor, simd_enhanced::EnhancedSIMDProcessor};
 
 pub mod custom;
 pub mod plugins;
@@ -12,7 +12,9 @@ pub trait Renderer {
 pub struct HtmlRenderer {
     escape_html: bool,
     simd_processor: SIMDTextProcessor,
+    enhanced_simd_processor: EnhancedSIMDProcessor,
     use_simd: bool,
+    use_enhanced_simd: bool,
 }
 
 impl Default for HtmlRenderer {
@@ -26,7 +28,9 @@ impl HtmlRenderer {
         Self { 
             escape_html: true,
             simd_processor: SIMDTextProcessor::new(),
+            enhanced_simd_processor: EnhancedSIMDProcessor::new(),
             use_simd: true,
+            use_enhanced_simd: true,
         }
     }
 
@@ -44,12 +48,23 @@ impl HtmlRenderer {
         self
     }
     
+    /// 拡張SIMD最適化の有効/無効を設定
+    pub fn with_enhanced_simd(mut self, use_enhanced_simd: bool) -> Self {
+        self.use_enhanced_simd = use_enhanced_simd;
+        if !use_enhanced_simd {
+            self.enhanced_simd_processor = EnhancedSIMDProcessor::with_fallback();
+        }
+        self
+    }
+    
     /// フォールバック実装を強制使用
     pub fn with_fallback() -> Self {
         Self {
             escape_html: true,
             simd_processor: SIMDTextProcessor::with_fallback(),
+            enhanced_simd_processor: EnhancedSIMDProcessor::with_fallback(),
             use_simd: false,
+            use_enhanced_simd: false,
         }
     }
 
@@ -58,8 +73,11 @@ impl HtmlRenderer {
             return text.to_string();
         }
 
-        if self.use_simd {
-            // SIMD最適化版を使用
+        if self.use_enhanced_simd {
+            // 拡張SIMD最適化版を使用（最高性能）
+            self.enhanced_simd_processor.escape_html_fast(text)
+        } else if self.use_simd {
+            // 従来のSIMD最適化版を使用
             self.simd_processor.escape_html(text)
         } else {
             // フォールバック版
@@ -73,6 +91,15 @@ impl HtmlRenderer {
                     _ => c.to_string(),
                 })
                 .collect()
+        }
+    }
+    
+    /// パフォーマンス統計を取得（拡張SIMD使用時のみ）
+    pub fn get_simd_stats(&self) -> Option<String> {
+        if self.use_enhanced_simd {
+            Some(self.enhanced_simd_processor.stats().generate_report())
+        } else {
+            None
         }
     }
 

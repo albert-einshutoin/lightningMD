@@ -57,7 +57,7 @@ impl HtmlSanitizer {
             if self.config.is_safe_url(url) {
                 caps[0].to_string()
             } else {
-                r#"href="#""#.to_string()
+                r##"href="#""##.to_string()
             }
         }).to_string();
         
@@ -67,7 +67,7 @@ impl HtmlSanitizer {
             if self.config.is_safe_url(url) {
                 caps[0].to_string()
             } else {
-                r#"src="#""#.to_string()
+                r##"src="#""##.to_string()
             }
         }).to_string();
         

@@ -2,7 +2,18 @@
 use crate::error::*;
 
 pub mod sandbox;
+pub mod policy;
+pub mod fuzzing;
+
 pub use sandbox::{Sandbox, SandboxConfig, SecurityViolation, SecurityReport, ViolationType, ResourceLimits};
+pub use policy::{
+    SecurityPolicyEngine, ContentSecurityPolicy, PolicyViolation, ViolationSeverity,
+    ViolationCategory, SecurityAuditReport, AuditSummary, MaliciousUrlPatterns, XssTestPatterns
+};
+pub use fuzzing::{
+    FuzzingEngine, FuzzingConfig, FuzzTestCase, FuzzResult, FuzzingReport, FuzzingSummary,
+    MutationStrategy, TestOutcome, CrashInfo, CrashType, CoverageInfo
+};
 
 /// List of potentially dangerous URL schemes that should be blocked
 const DANGEROUS_SCHEMES: &[&str] = &[

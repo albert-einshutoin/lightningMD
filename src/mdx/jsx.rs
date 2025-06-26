@@ -184,7 +184,7 @@ impl JsxParser {
         let trimmed = content.trim();
         
         // Check for JSX-like syntax
-        if trimmed.starts_with('<') && (trimmed.contains('>') || trimmed.contains('/>')) {
+        if trimmed.starts_with('<') && (trimmed.contains('>') || trimmed.contains("/>")) {
             // Further validation - must have proper JSX structure
             self.validate_jsx_syntax(trimmed)
         } else {

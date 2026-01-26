@@ -1,5 +1,5 @@
 # Multi-stage build for LightningMD
-FROM rust:1.70-slim as builder
+FROM rust:1.93-slim as builder
 
 # Install build dependencies
 RUN apt-get update && apt-get install -y \
